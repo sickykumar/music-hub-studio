@@ -1,0 +1,64 @@
+{
+  "name": "music-hub-player-desktop",
+  "version": "2.2.0",
+  "description": "Music Hub Player - Standalone Windows Desktop App",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "build:frontend": "npm --prefix frontend run build",
+    "build:exe": "npm run build:frontend && electron-builder --win nsis",
+    "start": "npm run build:frontend && electron ."
+  },
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.musichub.player",
+    "productName": "Music Hub Player",
+    "compression": "maximum",
+    "electronLanguages": [
+      "en-US"
+    ],
+    "asar": true,
+    "asarUnpack": [
+      "backend/**/*"
+    ],
+    "afterPack": "electron/afterPack.cjs",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "electron/**/*",
+      "frontend/dist/**/*",
+      "backend/**/*",
+      "!backend/data/**/*",
+      "!backend/package-lock.json",
+      "!**/*-player-script.js",
+      "!**/*.map"
+    ],
+    "win": {
+      "icon": "electron/icon.ico",
+      "signAndEditExecutable": false,
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "fileAssociations": [
+      { "ext": ["mp3", "wav", "flac", "aac", "m4a", "ogg", "opus", "wma"], "name": "Music Hub Audio", "role": "Viewer" },
+      { "ext": ["mp4", "mkv", "webm", "avi", "mov", "m4v"], "name": "Music Hub Video", "role": "Viewer" }
+    ],
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "installerIcon": "electron/icon.ico",
+      "uninstallerIcon": "electron/icon.ico"
+    }
+  }
+}
