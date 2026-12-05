@@ -27,6 +27,13 @@
     "directories": {
       "output": "release"
     },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "sickykumar",
+        "repo": "music-hub-studio"
+      }
+    ],
     "files": [
       "electron/**/*",
       "frontend/dist/**/*",
@@ -49,8 +56,32 @@
       ]
     },
     "fileAssociations": [
-      { "ext": ["mp3", "wav", "flac", "aac", "m4a", "ogg", "opus", "wma"], "name": "Music Hub Audio", "role": "Viewer" },
-      { "ext": ["mp4", "mkv", "webm", "avi", "mov", "m4v"], "name": "Music Hub Video", "role": "Viewer" }
+      {
+        "ext": [
+          "mp3",
+          "wav",
+          "flac",
+          "aac",
+          "m4a",
+          "ogg",
+          "opus",
+          "wma"
+        ],
+        "name": "Music Hub Audio",
+        "role": "Viewer"
+      },
+      {
+        "ext": [
+          "mp4",
+          "mkv",
+          "webm",
+          "avi",
+          "mov",
+          "m4v"
+        ],
+        "name": "Music Hub Video",
+        "role": "Viewer"
+      }
     ],
     "nsis": {
       "oneClick": false,
@@ -60,5 +91,8 @@
       "installerIcon": "electron/icon.ico",
       "uninstallerIcon": "electron/icon.ico"
     }
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
   }
 }

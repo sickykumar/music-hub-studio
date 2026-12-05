@@ -40,4 +40,5 @@ jobs:
           files: |
             release/*.exe
             release/*.exe.blockmap
+            release/latest.yml
           generate_release_notes: true

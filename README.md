@@ -1,54 +1,79 @@
-# 🎵 Offline Media Hub (Web & Desktop Edition)
+# Music Hub Player
 
-A modern, offline-first desktop music and video player built with **Electron + React + Vite**, now complete with a separate standalone **Express API backend** for full React Web build live hosting (Vercel + Render).
+A modern, offline-first Windows desktop music and video player built with **Electron**, **React**, **Vite**, **Tailwind CSS**, and an embedded **Express** backend.
 
----
-
-## 📁 Project Structure
-
-The project is split into two main components:
-
-### 1. [frontend/](file:///d:/Cross%20Platform%20App/Windows%20Music%20Player/frontend)
-Contains the client application which runs either inside **Electron** (as a desktop app) or inside a standard **Web Browser** (deployed on Vercel).
-- **Tech Stack**: React 18, Vite 5, Tailwind CSS, Framer Motion, Axios.
-- When running in **Electron**: Uses native IPC handlers to scan folders and play local media files.
-- When running in the **Browser**: Auto-detects the web environment and routes all media database, playlist, and online search requests to the remote Render backend server via API requests.
-
-### 2. [backend/](file:///d:/Cross%20Platform%20App/Windows%20Music%20Player/backend)
-Contains the standalone Express server designed to run in the cloud (deployed on Render).
-- **Tech Stack**: Node.js, Express, Mongoose (MongoDB Atlas), CORS, Axios.
-- Exposes REST API endpoints matching all desktop IPC channels to support online user registration, login, playlists, favorites, history tracking, and YouTube music searches.
+[![Build & Release Windows App](https://github.com/sickykumar/music-hub-studio/actions/workflows/release.yml/badge.svg)](https://github.com/sickykumar/music-hub-studio/actions/workflows/release.yml)
 
 ---
 
-## 🚀 Setup & Launch
+## Features
 
-### Backend
-1. Navigate to the `backend/` folder:
-   ```bash
-   cd backend
-   ```
-2. Configure `.env` with your `MONGODB_URI` database connection.
-3. Install dependencies and start:
-   ```bash
-   npm install
-   npm start
-   ```
+- **Offline Audio & Video Playback** — Supports `mp3`, `wav`, `flac`, `aac`, `m4a`, `ogg`, `opus`, `wma`, `mp4`, `mkv`, `webm`, `avi`, `mov`, and `m4v`, including Windows file associations ("Open with").
+- **Folder Scanning & Drag-and-Drop** — Import individual media files, entire folders, or drag-and-drop directly into the app.
+- **Online Hub** — Search, stream, and download audio/video via the embedded local Express backend (`@distube/ytdl-core` + `ffmpeg-static`).
+- **Immersive Now Playing** — 3D artwork, equalizer bars, party visualizer, ambient mixer, and dynamic color theming.
+- **Library Organization** — Manage your Library, Playlists, Favorites, and Playback History.
+- **AI & Voice Controls** — Built-in AI features (configurable Gemini API key in Settings) and voice control support.
+- **System Tray & Global Shortcuts** — Control playback from the Windows system tray, hardware media keys, or keyboard shortcuts (`Space`, `Arrow` keys, `M`, `F`).
+- **Automatic Updates** — Powered by `electron-updater` via GitHub Releases (`latest.yml`).
 
-### Frontend
-1. Navigate to the `frontend/` folder:
-   ```bash
-   cd frontend
-   ```
-2. Install dependencies:
-   ```bash
-   npm install
-   ```
-3. Run the development server (runs Vite server + Electron desktop client):
-   ```bash
-   npm run dev
-   ```
-4. Build the static web app (ready to deploy to Vercel/Netlify):
-   ```bash
-   npm run build
-   ```
+---
+
+## Tech Stack
+
+- **Desktop Shell:** Electron 35, electron-builder, electron-updater
+- **Frontend:** React 18, Vite, Tailwind CSS, Framer Motion, Lucide React
+- **Backend (Embedded Local Server):** Node.js, Express, Axios, `@distube/ytdl-core`, `ffmpeg-static`
+
+---
+
+## Project Structure
+
+```text
+├── electron/          # Electron main process, preload, tray, icons, afterPack hook
+├── frontend/          # React + Vite + Tailwind CSS client
+├── backend/           # Embedded Express API & local JSON storage
+├── .github/workflows/ # GitHub Actions CI/CD for Windows NSIS releases
+└── package.json       # Root Electron & electron-builder configuration
+```
+
+---
+
+## Getting Started (Development)
+
+### 1. Install dependencies
+
+```powershell
+npm install
+npm --prefix frontend install
+npm --prefix backend install
+```
+
+### 2. Run the desktop app locally
+
+```powershell
+npm start
+```
+
+### 3. Build Windows Installer (`.exe`)
+
+```powershell
+npm run build:exe
+```
+
+The installer (`Music Hub Player Setup <version>.exe`) and `latest.yml` will be generated inside `release/`.
+
+---
+
+## Releasing a New Version
+
+1. Bump `"version"` in root `package.json` (e.g. `2.2.1`).
+2. Commit and push your changes to `main`.
+3. Create and push a version tag:
+
+```powershell
+git tag v2.2.1
+git push origin v2.2.1
+```
+
+GitHub Actions (`.github/workflows/release.yml`) will automatically build the Windows NSIS installer and publish it with `latest.yml` to **GitHub Releases**, enabling automatic updates for installed users.

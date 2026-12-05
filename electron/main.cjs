@@ -1,4 +1,5 @@
 const { app, BrowserWindow, ipcMain, dialog, session, Tray, Menu, nativeImage, globalShortcut, shell } = require('electron');
+const { autoUpdater } = require('electron-updater');
 
 // Keep audio/video playing smoothly when switching to another app or minimizing
 app.commandLine.appendSwitch('disable-background-timer-throttling');
@@ -259,6 +260,17 @@ app.whenReady().then(async () => {
   }
   createWindow();
   createTray();
+
+  if (app.isPackaged) {
+    try {
+      autoUpdater.autoDownload = true;
+      autoUpdater.autoInstallOnAppQuit = true;
+      autoUpdater.on('error', (err) => logStartupError(err));
+      autoUpdater.checkForUpdatesAndNotify().catch((err) => logStartupError(err));
+    } catch (err) {
+      logStartupError(err);
+    }
+  }
 
   try {
     globalShortcut.register('MediaPlayPause', () => mainWindow?.webContents.send('tray:action', 'toggle-play'));
