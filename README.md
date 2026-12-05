@@ -13,6 +13,14 @@
 
 </div>
 
+<img width="1920" height="1020" alt="image" src="https://github.com/user-attachments/assets/f0290f19-2f08-4978-8565-060bad89e919" />
+
+<img width="1920" height="1020" alt="image" src="https://github.com/user-attachments/assets/307b105a-3050-4214-96e8-ea4770930dd9" />
+
+<img width="1920" height="1020" alt="image" src="https://github.com/user-attachments/assets/3a238967-9f4a-48e5-aeb1-ea350a63bbbe" />
+
+<img width="1920" height="1020" alt="image" src="https://github.com/user-attachments/assets/2d37f6e8-8fb2-4f9d-bf47-59dc87954455" />
+
 ---
 
 ## Why Music Hub Player?
