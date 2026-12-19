@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { Search, Play, Plus, ListPlus, CheckCircle, Loader2, Sparkles, Radio, Download } from 'lucide-react';
+import { Search, Play, Plus, ListPlus, CheckCircle, Loader2, Sparkles, Radio, Download, Square, FolderOpen, CheckSquare, RefreshCw } from 'lucide-react';
 import { ipc } from '../utils/ipc.js';
 import { apiCache } from '../utils/apiCache.js';
 import { formatDuration } from '../utils/formatters.js';
@@ -21,7 +21,9 @@ const YT_FILTERS = [
 export default function OnlineHub() {
   const { playMedia, addToQueue, currentMedia } = usePlayer();
   const { library, reload } = useLibrary();
-  const { settings } = useSettings();
+  const { settings, updateSetting } = useSettings();
+  const downloadFormat = settings.downloadFormat || 'mp3';
+  const downloadBitrate = settings.downloadBitrate || '320k';
   const toast = useToast();
   const aiActive = isGeminiEnabled(settings);
 
@@ -32,12 +34,15 @@ export default function OnlineHub() {
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [downloadingId, setDownloadingId] = useState(null);
+  const [selectedIds, setSelectedIds] = useState(() => new Set());
+  const [bulkProgress, setBulkProgress] = useState({ active: false, done: 0, total: 0 });
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(true);
   const [filterPage, setFilterPage] = useState(1);
   const [filterHasMore, setFilterHasMore] = useState(true);
   const observerRef = useRef(null);
   const refillingRef = useRef(false);
+  const cancelBulkRef = useRef(false);
 
   const getYtId = (id) => String(id || '').replace(/^(online-)?youtube-|^download-/, '');
 
@@ -193,7 +198,7 @@ export default function OnlineHub() {
 
   const handleDownload = async (e, track) => {
     e.stopPropagation();
-    if (downloadingId) return;
+    if (downloadingId || bulkProgress.active) return;
     setDownloadingId(track.id);
     toast.info(`Downloading "${track.title}"...`);
     try {
@@ -201,9 +206,15 @@ export default function OnlineHub() {
         ...track,
         categoryHint: activeFilter !== 'all' ? activeFilter : '',
         searchQuery: query.trim(),
+        format: downloadFormat,
+        bitrate: downloadBitrate,
       });
       if (res?.ok) {
-        toast.success(`Downloaded "${track.title}" → "${res.category || 'Downloads'}" playlist`);
+        if (res.skipped) {
+          toast.info(`Skipped duplicate "${track.title}" (already in ${res.category || 'Downloads'})`);
+        } else {
+          toast.success(`Downloaded "${track.title}" → "${res.category || 'Downloads'}" folder`);
+        }
         reload();
       } else {
         toast.error(res?.error || 'Download failed');
@@ -212,6 +223,152 @@ export default function OnlineHub() {
       toast.error(err.message || 'Download failed');
     } finally {
       setDownloadingId(null);
+    }
+  };
+
+  const fetchFreshBatch = async () => {
+    const isSearching = Boolean(query.trim());
+    if (isSearching) {
+      const nextPage = page < 8 ? page + 1 : 1;
+      await runSearch(query.trim(), nextPage);
+      return;
+    }
+    const f = YT_FILTERS.find((x) => x.id === activeFilter) || YT_FILTERS[0];
+    apiCache.set(`yt:filter:${f.id}`, [], 0);
+    const nextPage = filterHasMore && filterPage < 8 ? filterPage + 1 : 1;
+    const batchPrefixes = ['latest hit', 'new release', 'fresh viral', 'top chart'];
+    const queryText =
+      nextPage === 1
+        ? `${batchPrefixes[Math.floor(Math.random() * batchPrefixes.length)]} ${f.id === 'all' ? 'trending' : f.id} songs`
+        : f.query;
+    setLoading(true);
+    try {
+      const res = await ipc.online.searchYouTube(queryText, nextPage);
+      const list = Array.isArray(res) ? res : [];
+      const fresh = list.filter((t) => !downloadedIds.has(getYtId(t.id)));
+      if (fresh.length > 0) {
+        setDefaultTracks(fresh);
+        apiCache.set(`yt:filter:${f.id}`, fresh, 30);
+        setFilterPage(nextPage);
+        setFilterHasMore(list.length >= 10);
+      } else if (nextPage !== 1) {
+        const altRes = await ipc.online.searchYouTube(`latest ${f.id === 'all' ? 'popular' : f.id} music 2026`, 1);
+        const altList = Array.isArray(altRes) ? altRes : [];
+        setDefaultTracks(altList);
+        apiCache.set(`yt:filter:${f.id}`, altList, 30);
+        setFilterPage(1);
+        setFilterHasMore(altList.length >= 10);
+      }
+    } catch {
+      toast.error('Could not load fresh music');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleGlobalReload = async () => {
+    if (loading || bulkProgress.active) return;
+    apiCache.invalidatePrefix('yt:filter:');
+    setSelectedIds(new Set());
+    reload();
+    toast.info('Reloading fresh songs across all categories...');
+    await fetchFreshBatch();
+  };
+
+  const toggleSelectTrack = (e, trackId) => {
+    e.stopPropagation();
+    const key = getYtId(trackId);
+    if (!key) return;
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    const visibleIds = displayList.map((t) => getYtId(t.id)).filter(Boolean);
+    const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.has(id));
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (allSelected) {
+        visibleIds.forEach((id) => next.delete(id));
+      } else {
+        visibleIds.forEach((id) => next.add(id));
+      }
+      return next;
+    });
+  };
+
+  const handleDownloadSelected = async () => {
+    if (bulkProgress.active) {
+      cancelBulkRef.current = true;
+      return;
+    }
+    const queue = displayList.filter((t) => selectedIds.has(getYtId(t.id)));
+    if (!queue.length) {
+      toast.info('Select at least one song to download');
+      return;
+    }
+
+    cancelBulkRef.current = false;
+    setBulkProgress({ active: true, done: 0, total: queue.length });
+    toast.info(`Downloading ${queue.length} selected song${queue.length > 1 ? 's' : ''} in original quality...`);
+
+    let succeeded = 0;
+    let skipped = 0;
+    let failed = 0;
+
+    for (let i = 0; i < queue.length; i++) {
+      if (cancelBulkRef.current) break;
+      const track = queue[i];
+      setDownloadingId(track.id);
+      try {
+        const res = await ipc.online.downloadTrack({
+          ...track,
+          categoryHint: activeFilter !== 'all' ? activeFilter : '',
+          searchQuery: query.trim(),
+          format: downloadFormat,
+          bitrate: downloadBitrate,
+        });
+        if (res?.ok) {
+          if (res.skipped) skipped++;
+          else succeeded++;
+          setSelectedIds((prev) => {
+            const next = new Set(prev);
+            next.delete(getYtId(track.id));
+            return next;
+          });
+          reload();
+        } else {
+          failed++;
+        }
+      } catch {
+        failed++;
+      }
+      setBulkProgress({ active: true, done: i + 1, total: queue.length });
+    }
+
+    const wasCancelled = cancelBulkRef.current;
+    setDownloadingId(null);
+    setBulkProgress({ active: false, done: 0, total: 0 });
+    cancelBulkRef.current = false;
+
+    if (wasCancelled) {
+      toast.info(`Stopped: ${succeeded} downloaded, ${skipped} skipped, ${failed} failed`);
+      return;
+    }
+
+    const parts = [`${succeeded} downloaded`];
+    if (skipped) parts.push(`${skipped} skipped`);
+    if (failed) parts.push(`${failed} failed`);
+    const remainingCount = displayList.length - queue.length;
+    if (remainingCount <= 0) {
+      toast.success(`${parts.join(', ')}. Loading fresh music...`);
+      await fetchFreshBatch();
+    } else {
+      toast.success(`${parts.join(', ')}`);
     }
   };
 
@@ -256,11 +413,66 @@ export default function OnlineHub() {
           </p>
         </div>
 
-        {aiActive && (
-          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-xs font-bold text-emerald-300 self-start md:self-center">
-            <Sparkles size={13} /> AI Auto-Queue Active
-          </span>
-        )}
+        <div className="flex flex-wrap items-center gap-2 self-start md:self-center">
+          <select
+            value={downloadFormat}
+            onChange={(e) => updateSetting('downloadFormat', e.target.value)}
+            className="px-3 py-1.5 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-xs font-bold text-slate-200 outline-none focus:border-emerald-400/50 cursor-pointer"
+            title="Select download audio format"
+          >
+            <option value="mp3" className="bg-slate-900 text-white">MP3 (Tags + Art)</option>
+            <option value="m4a" className="bg-slate-900 text-white">M4A (AAC)</option>
+            <option value="original" className="bg-slate-900 text-white">Original (Fast)</option>
+          </select>
+
+          <select
+            value={downloadBitrate}
+            onChange={(e) => updateSetting('downloadBitrate', e.target.value)}
+            disabled={downloadFormat === 'original'}
+            className="px-3 py-1.5 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-xs font-bold text-slate-200 outline-none focus:border-emerald-400/50 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+            title="Select audio quality / bitrate"
+          >
+            <option value="320k" className="bg-slate-900 text-white">320 kbps (Best)</option>
+            <option value="256k" className="bg-slate-900 text-white">256 kbps (High)</option>
+            <option value="192k" className="bg-slate-900 text-white">192 kbps (Standard)</option>
+            <option value="128k" className="bg-slate-900 text-white">128 kbps (Compact)</option>
+          </select>
+
+          <button
+            type="button"
+            onClick={handleGlobalReload}
+            disabled={loading || bulkProgress.active}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-xs font-bold text-slate-200 transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
+            title="Clear cache and reload fresh songs across all categories"
+          >
+            <RefreshCw size={13} className={`text-cyan-400 ${loading ? 'animate-spin' : ''}`} />
+            <span>Reload</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={async () => {
+              const dir = await ipc.selectDirectory();
+              if (dir) {
+                await updateSetting('audioDownloadsDir', dir);
+                toast.success(`Downloads folder set: ${dir}`);
+              }
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-xs font-bold text-slate-200 transition-colors max-w-[260px]"
+            title={settings.audioDownloadsDir ? `Saving into category folders inside: ${settings.audioDownloadsDir}` : 'Choose custom downloads folder (auto-creates category subfolders)'}
+          >
+            <FolderOpen size={13} className="text-amber-400 flex-shrink-0" />
+            <span className="truncate">
+              {settings.audioDownloadsDir ? settings.audioDownloadsDir.split(/[\\/]/).filter(Boolean).pop() : 'Choose Folder'}
+            </span>
+          </button>
+
+          {aiActive && (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-xs font-bold text-emerald-300">
+              <Sparkles size={13} /> AI Auto-Queue Active
+            </span>
+          )}
+        </div>
       </div>
 
       {/* Search Bar */}
@@ -313,11 +525,59 @@ export default function OnlineHub() {
 
       {/* Results List */}
       <div className="rounded-3xl border border-white/[0.08] bg-white/[0.02] backdrop-blur-xl p-3 sm:p-5 space-y-2">
-        <div className="flex items-center justify-between px-2 pb-2 border-b border-white/[0.06]">
-          <h2 className="text-xs font-black uppercase tracking-widest text-slate-400">
-            {query.trim() ? `Results for "${query.trim()}"` : 'Recommended YouTube Mix'}
-          </h2>
-          <span className="text-[11px] text-slate-500">{displayList.length} tracks</span>
+        <div className="flex flex-wrap items-center justify-between gap-3 px-2 pb-2 border-b border-white/[0.06]">
+          <div className="flex items-center gap-2.5">
+            {displayList.length > 0 && (() => {
+              const visibleIds = displayList.map((t) => getYtId(t.id)).filter(Boolean);
+              const allChecked = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.has(id));
+              return (
+                <button
+                  type="button"
+                  onClick={toggleSelectAll}
+                  className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-white/[0.04] hover:bg-white/[0.09] border border-white/10 text-[11px] font-bold text-slate-300 hover:text-white transition-colors"
+                  title={allChecked ? 'Unselect all' : 'Select all visible songs'}
+                >
+                  {allChecked ? (
+                    <CheckSquare size={13} className="text-emerald-400" />
+                  ) : (
+                    <Square size={13} className="text-slate-400" />
+                  )}
+                  <span>{allChecked ? 'Clear' : 'Select All'}</span>
+                </button>
+              );
+            })()}
+            <h2 className="text-xs font-black uppercase tracking-widest text-slate-400">
+              {query.trim() ? `Results for "${query.trim()}"` : 'Recommended YouTube Mix'}
+            </h2>
+          </div>
+          <div className="flex items-center gap-2.5">
+            {(selectedIds.size > 0 || bulkProgress.active) && (
+              <button
+                type="button"
+                onClick={handleDownloadSelected}
+                disabled={loading}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-bold transition-all active:scale-95 ${
+                  bulkProgress.active
+                    ? 'bg-rose-500/20 border border-rose-500/35 text-rose-300 hover:bg-rose-500/30'
+                    : 'bg-gradient-to-r from-emerald-400 to-cyan-400 text-slate-950 shadow-lg hover:opacity-95'
+                }`}
+                title={bulkProgress.active ? 'Stop downloading remaining songs' : 'Download selected songs in original quality into category folders'}
+              >
+                {bulkProgress.active ? (
+                  <>
+                    <Square size={11} fill="currentColor" />
+                    <span>Stop ({bulkProgress.done}/{bulkProgress.total})</span>
+                  </>
+                ) : (
+                  <>
+                    <Download size={12} />
+                    <span>Download ({displayList.filter((t) => selectedIds.has(getYtId(t.id))).length})</span>
+                  </>
+                )}
+              </button>
+            )}
+            <span className="text-[11px] text-slate-500">{displayList.length} tracks</span>
+          </div>
         </div>
 
         {loading ? (
@@ -333,6 +593,7 @@ export default function OnlineHub() {
             {displayList.map((track, idx) => {
               const saved = library.some((m) => m.id === `online-${track.id}`);
               const active = currentMedia?.id === `online-${track.id}`;
+              const isSelected = selectedIds.has(getYtId(track.id));
               return (
                 <div
                   key={`${track.id}-${idx}`}
@@ -340,9 +601,24 @@ export default function OnlineHub() {
                   className={`flex items-center gap-3 sm:gap-4 p-2.5 sm:p-3 rounded-2xl cursor-pointer transition-all ${
                     active
                       ? 'bg-emerald-500/15 border border-emerald-500/30'
+                      : isSelected
+                      ? 'bg-cyan-500/10 border border-cyan-400/30'
                       : 'hover:bg-white/[0.05] border border-transparent'
                   }`}
                 >
+                  <button
+                    type="button"
+                    onClick={(e) => toggleSelectTrack(e, track.id)}
+                    className="p-1 rounded-lg hover:bg-white/10 transition-colors flex-shrink-0"
+                    title={isSelected ? 'Unselect track' : 'Select track for batch download'}
+                  >
+                    {isSelected ? (
+                      <CheckSquare size={17} className="text-emerald-400" />
+                    ) : (
+                      <Square size={17} className="text-slate-500 hover:text-slate-300" />
+                    )}
+                  </button>
+
                   <div className="relative w-12 h-12 rounded-xl overflow-hidden bg-slate-900 flex-shrink-0">
                     {track.thumbnail && <img src={track.thumbnail} alt="" className="w-full h-full object-cover" />}
                     <div className="absolute inset-0 bg-black/35 flex items-center justify-center opacity-0 hover:opacity-100 transition-opacity">

@@ -15,9 +15,18 @@ exports.default = async function afterPack(context) {
 
   const exePath = path.join(context.appOutDir, `${context.packager.appInfo.productFilename}.exe`);
   const icoPath = path.join(context.packager.projectDir, 'electron', 'icon.ico');
-  const cacheDir = path.join(process.env.LOCALAPPDATA || '', 'electron-builder', 'Cache', 'winCodeSign');
+  if (!fs.existsSync(exePath) || !fs.existsSync(icoPath)) return;
 
-  if (!fs.existsSync(exePath) || !fs.existsSync(icoPath) || !fs.existsSync(cacheDir)) return;
+  // Prefer bundled rcedit npm binary so icon embedding works on CI and local machines alike
+  const localRcedit = path.join(context.packager.projectDir, 'node_modules', 'rcedit', 'bin', 'rcedit-x64.exe');
+  if (fs.existsSync(localRcedit)) {
+    execFileSync(localRcedit, [exePath, '--set-icon', icoPath]);
+    console.log('Embedded custom icon via rcedit into:', exePath);
+    return;
+  }
+
+  const cacheDir = path.join(process.env.LOCALAPPDATA || '', 'electron-builder', 'Cache', 'winCodeSign');
+  if (!fs.existsSync(cacheDir)) return;
 
   for (const dir of fs.readdirSync(cacheDir)) {
     const rcedit = path.join(cacheDir, dir, 'rcedit-x64.exe');

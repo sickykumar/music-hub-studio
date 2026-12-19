@@ -90,20 +90,30 @@ export async function getYouTubeAudioStream(videoId) {
         return (b.audioBitrate || b.bitrate || 0) - (a.audioBitrate || a.bitrate || 0);
       });
 
-    if (audioFormats.length > 0) {
-      const best = audioFormats[0];
-      const data = {
-        url: best.url,
-        ua: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',
-        mimeType: best.mimeType?.split(';')[0] || 'audio/mp4',
-        contentLength: best.contentLength || null
-      };
-      if (streamCache.size >= 100) {
-        const oldestKey = streamCache.keys().next().value;
-        streamCache.delete(oldestKey);
+    const ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36';
+    for (const candidate of audioFormats) {
+      try {
+        // Probe 1 byte so 403 URLs are never returned or cached
+        await axios.get(candidate.url, {
+          headers: { 'User-Agent': ua, Range: 'bytes=0-0' },
+          responseType: 'arraybuffer',
+          timeout: 5000
+        });
+        const data = {
+          url: candidate.url,
+          ua,
+          mimeType: candidate.mimeType?.split(';')[0] || 'audio/mp4',
+          contentLength: candidate.contentLength || null
+        };
+        if (streamCache.size >= 100) {
+          const oldestKey = streamCache.keys().next().value;
+          streamCache.delete(oldestKey);
+        }
+        streamCache.set(videoId, { data, expiresAt: Date.now() + STREAM_CACHE_TTL_MS });
+        return data;
+      } catch (_) {
+        // Try next ytdl format or fall through to Innertube clients
       }
-      streamCache.set(videoId, { data, expiresAt: Date.now() + STREAM_CACHE_TTL_MS });
-      return data;
     }
   } catch (err) {
     console.warn('ytdl.getInfo failed, falling back to Innertube:', err.message);
@@ -199,7 +209,7 @@ const COMPILATION_RE = /\b(jukebox|mashup|non[\s-]?stop|megamix|medley|back\s*to
 
 function isSingleSong(track) {
   if (!track || !track.title) return false;
-  if (track.duration < 60 || track.duration > 420) return false; // 1 min – 7 min single songs only
+  if (track.duration < 60 || track.duration > 540) return false; // 1 min – 9 min single songs
   if (COMPILATION_RE.test(track.title)) return false;
   return true;
 }
@@ -221,7 +231,7 @@ async function searchWithInstance(base, query, page = 1) {
     duration: item.lengthSeconds || 0,
     previewUrl: null,
     source: 'youtube',
-  })).filter(isSingleSong).slice(0, 20);
+  })).filter(isSingleSong).slice(0, 40);
 }
 
 async function searchWithHtml(query) {
@@ -266,22 +276,50 @@ async function searchWithHtml(query) {
       previewUrl: null,
       source: 'youtube'
     };
-  }).filter(isSingleSong).slice(0, 20);
+  }).filter(isSingleSong).slice(0, 40);
 }
 
-export async function searchYouTube(query, page = 1) {
-  // If page > 1, rely mostly on Invidious since HTML scraping is difficult to paginate
-  const promises = [];
-  if (page === 1) {
-    promises.push(searchWithHtml(query));
-  }
-  promises.push(...INVIDIOUS_INSTANCES.map(base => searchWithInstance(base, query, page)));
+const PAGE_QUERY_SUFFIXES = ['', 'latest hits', 'new release', 'popular music', 'top viral', 'official audio', 'superhit', 'fresh tracks'];
 
-  try {
-    return await Promise.any(promises);
-  } catch (err) {
+export async function searchYouTube(query, page = 1) {
+  const dedupe = (lists) => {
+    const seen = new Set();
+    const out = [];
+    for (const list of lists) {
+      if (!Array.isArray(list)) continue;
+      for (const item of list) {
+        if (item?.id && !seen.has(item.id)) {
+          seen.add(item.id);
+          out.push(item);
+        }
+      }
+    }
+    return out;
+  };
+
+  if (page === 1) {
+    // Run 2 YouTube HTML queries + Invidious in parallel so every category starts rich (~25-40 tracks)
+    const htmlTasks = [
+      searchWithHtml(query),
+      searchWithHtml(`${query} latest`),
+    ];
+    const invTasks = INVIDIOUS_INSTANCES.map((base) => searchWithInstance(base, query, 1));
+    const settled = await Promise.allSettled([...htmlTasks, ...invTasks]);
+    const lists = settled.filter((r) => r.status === 'fulfilled').map((r) => r.value);
+    const merged = dedupe(lists);
+    if (merged.length > 0) return merged.slice(0, 40);
     return [];
   }
+
+  // For page > 1, combine varied HTML search + Invidious pagination so refill never dries up
+  const suffix = PAGE_QUERY_SUFFIXES[(page - 1) % PAGE_QUERY_SUFFIXES.length] || `part ${page}`;
+  const tasks = [
+    searchWithHtml(`${query} ${suffix}`.trim()),
+    ...INVIDIOUS_INSTANCES.map((base) => searchWithInstance(base, query, page)),
+  ];
+  const settled = await Promise.allSettled(tasks);
+  const lists = settled.filter((r) => r.status === 'fulfilled').map((r) => r.value);
+  return dedupe(lists).slice(0, 40);
 }
 
 export { resolveCobaltStream };

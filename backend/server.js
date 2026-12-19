@@ -875,10 +875,104 @@ async function getDownloadDir(kind = 'audio') {
   return fallback;
 }
 
+async function downloadThumbnailToTemp(thumbUrl, videoId) {
+  const candidates = [
+    `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+    thumbUrl,
+    `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`,
+  ].filter(Boolean);
+  for (const url of candidates) {
+    try {
+      const res = await axios.get(url, { responseType: 'arraybuffer', timeout: 8000 });
+      if (res.data && res.data.byteLength > 1000) {
+        const tmpImg = path.join(os.tmpdir(), `mh-thumb-${videoId}-${Date.now()}.jpg`);
+        fs.writeFileSync(tmpImg, Buffer.from(res.data));
+        return tmpImg;
+      }
+    } catch (_) {}
+  }
+  return null;
+}
+
+function runFfmpeg(args) {
+  return new Promise((resolve, reject) => {
+    if (!ffmpegPath) return reject(new Error('ffmpeg binary not available'));
+    const proc = spawn(ffmpegPath, args, { stdio: 'ignore' });
+    proc.on('error', reject);
+    proc.on('close', (code) => {
+      if (code === 0) resolve();
+      else reject(new Error(`ffmpeg exited with code ${code}`));
+    });
+  });
+}
+
+const ALLOWED_AUDIO_FORMATS = new Set(['mp3', 'm4a', 'original']);
+const ALLOWED_AUDIO_BITRATES = new Set(['320k', '256k', '192k', '128k']);
+
+async function embedAudioCoverAndTags(rawPath, targetPath, { videoId, title, artist, album, category, thumbUrl, format = 'mp3', bitrate = '320k' }) {
+  const tmpThumb = await downloadThumbnailToTemp(thumbUrl, videoId);
+  try {
+    const args = ['-y', '-i', rawPath];
+    if (tmpThumb) {
+      args.push('-i', tmpThumb, '-map', '0:a:0', '-map', '1:v:0', '-c:v', 'mjpeg', '-disposition:v:0', 'attached_pic');
+    } else {
+      args.push('-map', '0:a:0');
+    }
+
+    if (format === 'mp3') {
+      args.push('-c:a', 'libmp3lame', '-b:a', bitrate, '-id3v2_version', '3');
+    } else {
+      args.push('-c:a', 'aac', '-b:a', bitrate, '-movflags', '+faststart');
+    }
+
+    args.push(
+      '-metadata', `title=${title || ''}`,
+      '-metadata', `artist=${artist || ''}`,
+      '-metadata', `album=${album || category || ''}`,
+      '-metadata', `genre=${category || ''}`,
+      targetPath
+    );
+    await runFfmpeg(args);
+    return true;
+  } finally {
+    if (tmpThumb && fs.existsSync(tmpThumb)) {
+      try { fs.unlinkSync(tmpThumb); } catch (_) {}
+    }
+  }
+}
+
+function findExistingDownloadedFile(rootDir, videoId) {
+  const token = `[${videoId}]`;
+  try {
+    const entries = fs.readdirSync(rootDir, { withFileTypes: true });
+    for (const entry of entries) {
+      const full = path.join(rootDir, entry.name);
+      if (entry.isFile() && entry.name.includes(token)) {
+        return full;
+      }
+      if (entry.isDirectory()) {
+        const subEntries = fs.readdirSync(full, { withFileTypes: true });
+        for (const sub of subEntries) {
+          if (sub.isFile() && sub.name.includes(token)) {
+            return path.join(full, sub.name);
+          }
+        }
+      }
+    }
+  } catch (_) {}
+  return null;
+}
+
 // ─── Download YouTube Track to PC ────────────────────────────────────────────
 app.post('/api/online/download', async (req, res) => {
   try {
-    const { id, trackId, title, artist, album, duration, thumbnail, categoryHint, searchQuery } = req.body || {};
+    const { id, trackId, title, artist, album, duration, thumbnail, categoryHint, searchQuery, format: reqFormat, bitrate: reqBitrate } = req.body || {};
+    const targetFormat = ALLOWED_AUDIO_FORMATS.has(String(reqFormat || '').toLowerCase())
+      ? String(reqFormat).toLowerCase()
+      : 'mp3';
+    const targetBitrate = ALLOWED_AUDIO_BITRATES.has(String(reqBitrate || '').toLowerCase())
+      ? String(reqBitrate).toLowerCase()
+      : '320k';
     let videoId = extractVideoId(id || trackId);
     if (!videoId && (title || artist)) {
       videoId = await findYouTubeVideoId(title || '', artist || '');
@@ -887,55 +981,157 @@ app.post('/api/online/download', async (req, res) => {
       return res.status(400).json({ ok: false, error: 'Could not resolve YouTube video ID' });
     }
 
-    const stream = await getYouTubeAudioStream(videoId);
-    if (!stream?.url) {
-      return res.status(404).json({ ok: false, error: 'No downloadable audio stream found' });
+    const category = detectSongCategory({ title, artist, album, categoryHint, searchQuery });
+    const baseDownloadsDir = await getDownloadDir('audio');
+    const safeCategory = category.replace(/[<>:"/\\|?*]+/g, '').trim() || 'Other Downloads';
+    const categoryDir = path.join(baseDownloadsDir, safeCategory);
+    if (!fs.existsSync(categoryDir)) fs.mkdirSync(categoryDir, { recursive: true });
+
+    // Auto-skip duplicate downloads (check DB record + existing file in root or any category folder)
+    const existingMedia = await Media.findOne({ id: `download-${videoId}` });
+    if (existingMedia?.filePath && fs.existsSync(existingMedia.filePath)) {
+      return res.json({
+        ok: true,
+        skipped: true,
+        media: existingMedia,
+        filePath: existingMedia.filePath,
+        category: existingMedia.category || category,
+        message: 'Already downloaded — skipped',
+      });
     }
 
-    const downloadsDir = await getDownloadDir('audio');
+    const existingDiskFile = findExistingDownloadedFile(baseDownloadsDir, videoId);
+    if (existingDiskFile) {
+      const stat = fs.statSync(existingDiskFile);
+      const ext = path.extname(existingDiskFile);
+      const syncedMedia = await Media.findOneAndUpdate(
+        { filePath: existingDiskFile },
+        {
+          id: `download-${videoId}`,
+          title: title || path.basename(existingDiskFile, ext),
+          artist: artist || 'YouTube',
+          album: album || category,
+          category,
+          duration: Number(duration) || 0,
+          filePath: existingDiskFile,
+          fileName: path.basename(existingDiskFile),
+          fileSize: stat.size,
+          format: ext.slice(1) || 'm4a',
+          type: 'audio',
+          thumbnail: thumbnail || `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`,
+          isDownloaded: true,
+          dateAdded: new Date().toISOString(),
+        },
+        { upsert: true, new: true }
+      );
+      return res.json({
+        ok: true,
+        skipped: true,
+        media: syncedMedia,
+        filePath: existingDiskFile,
+        category,
+        message: 'Already downloaded — skipped',
+      });
+    }
 
-    const ext = stream.mimeType?.includes('webm') ? '.webm' : '.m4a';
     const safeName = `${title || 'Track'} - ${artist || 'YouTube'}`
       .replace(/[<>:"/\\|?*]+/g, '')
       .replace(/\s+/g, ' ')
       .trim()
       .slice(0, 120);
-    const filePath = path.join(downloadsDir, `${safeName} [${videoId}]${ext}`);
 
-    const total = Number(stream.contentLength) || 0;
-    const CHUNK = 1024 * 1024;
-    const writeStream = fs.createWriteStream(filePath);
+    let stream = null;
+    let rawFilePath = null;
+    let ext = '.m4a';
+    let lastDlErr = null;
 
-    try {
-      if (total > 0) {
-        for (let start = 0; start < total; start += CHUNK) {
-          const end = Math.min(start + CHUNK - 1, total - 1);
-          const chunkRes = await axios.get(stream.url, {
-            headers: { 'User-Agent': stream.ua, Range: `bytes=${start}-${end}` },
-            responseType: 'arraybuffer',
-            timeout: 20000,
-          });
-          writeStream.write(Buffer.from(chunkRes.data));
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (attempt > 0) invalidateStreamCache(videoId);
+      stream = await getYouTubeAudioStream(videoId);
+      if (!stream?.url) {
+        if (attempt === 1) {
+          return res.status(404).json({ ok: false, error: 'No downloadable audio stream found' });
         }
-      } else {
-        const fullRes = await axios.get(stream.url, {
-          headers: { 'User-Agent': stream.ua },
-          responseType: 'arraybuffer',
-          timeout: 30000,
-        });
-        writeStream.write(Buffer.from(fullRes.data));
+        continue;
       }
-      await new Promise((resolve, reject) => {
-        writeStream.end(resolve);
-        writeStream.on('error', reject);
-      });
-    } catch (dlErr) {
-      writeStream.destroy();
-      if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
-      throw dlErr;
+
+      ext = stream.mimeType?.includes('webm') ? '.webm' : '.m4a';
+      rawFilePath = path.join(categoryDir, `.tmp-${videoId}-${Date.now()}${ext}`);
+      const total = Number(stream.contentLength) || 0;
+      const CHUNK = 1024 * 1024;
+      const writeStream = fs.createWriteStream(rawFilePath);
+
+      try {
+        if (total > 0) {
+          for (let start = 0; start < total; start += CHUNK) {
+            const end = Math.min(start + CHUNK - 1, total - 1);
+            const chunkRes = await axios.get(stream.url, {
+              headers: { 'User-Agent': stream.ua, Range: `bytes=${start}-${end}` },
+              responseType: 'arraybuffer',
+              timeout: 20000,
+            });
+            writeStream.write(Buffer.from(chunkRes.data));
+          }
+        } else {
+          const fullRes = await axios.get(stream.url, {
+            headers: { 'User-Agent': stream.ua },
+            responseType: 'arraybuffer',
+            timeout: 30000,
+          });
+          writeStream.write(Buffer.from(fullRes.data));
+        }
+        await new Promise((resolve, reject) => {
+          writeStream.end(resolve);
+          writeStream.on('error', reject);
+        });
+        lastDlErr = null;
+        break;
+      } catch (dlErr) {
+        writeStream.destroy();
+        if (rawFilePath && fs.existsSync(rawFilePath)) fs.unlinkSync(rawFilePath);
+        lastDlErr = dlErr;
+        if (dlErr?.response?.status === 403 && attempt === 0) {
+          console.warn(`403 on download for ${videoId}, refreshing stream and retrying...`);
+          continue;
+        }
+        throw dlErr;
+      }
     }
 
-    const category = detectSongCategory({ title, artist, album, categoryHint, searchQuery });
+    if (lastDlErr) throw lastDlErr;
+
+    const outExt = targetFormat === 'original' ? ext : `.${targetFormat}`;
+    const targetOutPath = path.join(categoryDir, `${safeName} [${videoId}]${outExt}`);
+    let filePath = path.join(categoryDir, `${safeName} [${videoId}]${ext}`);
+    let finalFormat = ext.slice(1);
+
+    if (targetFormat === 'original') {
+      fs.renameSync(rawFilePath, filePath);
+    } else {
+      // Convert to selected format/bitrate + embed YouTube cover art & metadata
+      try {
+        await embedAudioCoverAndTags(rawFilePath, targetOutPath, {
+          videoId,
+          title: title || safeName,
+          artist: artist || 'YouTube',
+          album: album || category,
+          category,
+          thumbUrl: thumbnail,
+          format: targetFormat,
+          bitrate: targetBitrate,
+        });
+        if (fs.existsSync(rawFilePath)) fs.unlinkSync(rawFilePath);
+        filePath = targetOutPath;
+        finalFormat = targetFormat;
+      } catch (embedErr) {
+        console.warn('Convert/embed skipped, keeping raw audio:', embedErr.message);
+        if (fs.existsSync(targetOutPath)) {
+          try { fs.unlinkSync(targetOutPath); } catch (_) {}
+        }
+        fs.renameSync(rawFilePath, filePath);
+      }
+    }
+
     const stat = fs.statSync(filePath);
     const mediaDoc = await Media.findOneAndUpdate(
       { filePath },
@@ -949,7 +1145,7 @@ app.post('/api/online/download', async (req, res) => {
         filePath,
         fileName: path.basename(filePath),
         fileSize: stat.size,
-        format: ext.slice(1),
+        format: finalFormat,
         type: 'audio',
         thumbnail: thumbnail || `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`,
         isDownloaded: true,
