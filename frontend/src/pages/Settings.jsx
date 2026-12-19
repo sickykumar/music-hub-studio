@@ -50,7 +50,7 @@ export default function Settings() {
   const [weatherTestRes, setWeatherTestRes] = useState(null);
 
   // Auto-Updater
-  const [appVersion, setAppVersion] = useState('3.0.0');
+  const [appVersion, setAppVersion] = useState('3.0.1');
   const [updateState, setUpdateState] = useState({ status: 'idle', message: '', version: '', percent: 0 });
   const [checkingUpdate, setCheckingUpdate] = useState(false);
 

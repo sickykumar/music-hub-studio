@@ -398,7 +398,11 @@ export function PlayerProvider({ children }) {
       }
     };
     const onEnded = () => handleEndedRef.current && handleEndedRef.current();
-    const onPlay  = () => setIsPlaying(true);
+    let consecutiveErrors = 0;
+    const onPlay  = () => {
+      consecutiveErrors = 0;
+      setIsPlaying(true);
+    };
     const onPause = () => {
       setIsPlaying(false);
       const meta = currentMediaRef.current;
@@ -409,7 +413,16 @@ export function PlayerProvider({ children }) {
         } catch (_) {}
       }
     };
-    const onError = (e) => console.error('[Audio] Error:', e);
+    const onError = (e) => {
+      console.error('[Audio] Error:', e);
+      consecutiveErrors += 1;
+      if (consecutiveErrors <= 10 && handleEndedRef.current) {
+        toast.info('Skipped missing/unavailable song');
+        setTimeout(() => handleEndedRef.current?.(), 150);
+      } else {
+        setIsPlaying(false);
+      }
+    };
 
     audio.addEventListener('timeupdate', onTimeUpdate);
     audio.addEventListener('ended',      onEnded);

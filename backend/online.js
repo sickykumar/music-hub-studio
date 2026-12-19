@@ -2,7 +2,7 @@ import axios from 'axios';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
-import { execFile } from 'child_process';
+import { execFile, spawn } from 'child_process';
 import { fileURLToPath } from 'url';
 import { Ytdl } from '@distube/ytdl-core';
 
@@ -39,21 +39,36 @@ async function resolveAudioWithYtDlp(videoId) {
     '--no-warnings',
     '--no-playlist',
     '-f', 'bestaudio[ext=m4a]/bestaudio',
-    '--print', '%(url)s\n%(ext)s\n%(filesize,filesize_approx)s',
+    '--print', '%(url)s\n%(ext)s\n%(filesize,filesize_approx)s\n%(http_headers.User-Agent)s',
     `https://www.youtube.com/watch?v=${videoId}`,
   ], 20000);
-  const lines = stdout.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const lines = stdout.split(/\r?\n/).map((l) => l.trim());
   const url = lines[0];
   if (!url || !url.startsWith('http')) return null;
   const ext = (lines[1] || 'm4a').toLowerCase();
   const sizeVal = Number(lines[2]);
+  const realUa = lines[3] && lines[3] !== 'NA'
+    ? lines[3]
+    : 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36';
   return {
     url,
-    ua: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',
+    ua: realUa,
     mimeType: ext === 'webm' ? 'audio/webm' : 'audio/mp4',
     contentLength: Number.isFinite(sizeVal) && sizeVal > 0 ? String(sizeVal) : null,
     engine: 'yt-dlp',
   };
+}
+
+export function spawnYtDlpAudioStream(videoId) {
+  const bin = getYtDlpPath();
+  if (!bin) return null;
+  return spawn(bin, [
+    '--no-warnings',
+    '--no-playlist',
+    '-f', 'bestaudio[ext=m4a]/bestaudio',
+    '-o', '-',
+    `https://www.youtube.com/watch?v=${videoId}`,
+  ], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
 }
 
 export async function downloadWithYtDlp(videoId, outputPath) {
@@ -146,7 +161,7 @@ const INNERTUBE_CLIENTS = [
 
 // Cache resolved googlevideo URLs briefly so Range requests during playback don't re-query Innertube
 const streamCache = new Map();
-const STREAM_CACHE_TTL_MS = 30 * 60 * 1000;
+const STREAM_CACHE_TTL_MS = 5 * 60 * 1000;
 
 export function extractVideoId(trackId) {
   if (!trackId || typeof trackId !== 'string') return null;

@@ -8,7 +8,7 @@ import { pathToFileURL } from 'url';
 import { spawn } from 'child_process';
 import ffmpegPath from 'ffmpeg-static';
 import { connectDb, Media, Playlist, History, Settings, Profile, User } from './db.js';
-import { searchYouTube, extractVideoId, findYouTubeVideoId, getYouTubeAudioStream, invalidateStreamCache, getYouTubeVideoStreams, invalidateVideoCache, downloadWithYtDlp, getYtDlpVersion, updateYtDlpBinary } from './online.js';
+import { searchYouTube, extractVideoId, findYouTubeVideoId, getYouTubeAudioStream, invalidateStreamCache, getYouTubeVideoStreams, invalidateVideoCache, downloadWithYtDlp, getYtDlpVersion, updateYtDlpBinary, spawnYtDlpAudioStream } from './online.js';
 import crypto from 'crypto';
 
 const app = express();
@@ -409,8 +409,22 @@ app.get('/api/online/stream/:videoId', async (req, res) => {
       upstream.data.destroy();
     });
   } catch (err) {
-    console.error('stream proxy error:', err.message);
+    console.warn('stream proxy HTTP failed, trying direct yt-dlp pipe:', err.message);
     if (!res.headersSent) {
+      const proc = spawnYtDlpAudioStream(videoId);
+      if (proc && proc.stdout) {
+        res.status(200);
+        res.setHeader('Access-Control-Allow-Origin', '*');
+        res.setHeader('Content-Type', 'audio/mp4');
+        proc.stdout.pipe(res);
+        req.on('close', () => {
+          try { proc.kill('SIGKILL'); } catch (_) {}
+        });
+        proc.on('error', () => {
+          if (!res.headersSent) res.status(502).json({ error: 'Failed to stream audio' });
+        });
+        return;
+      }
       res.status(502).json({ error: 'Failed to proxy audio stream' });
     }
   }
@@ -1220,18 +1234,75 @@ app.post('/api/online/download', async (req, res) => {
   }
 });
 
-// ─── Local File Streaming Route (Desktop App) ────────────────────────────────
-app.get('/api/local-file', (req, res) => {
+const LOCAL_MIME_TYPES = {
+  '.mp3': 'audio/mpeg',
+  '.m4a': 'audio/mp4',
+  '.aac': 'audio/aac',
+  '.wav': 'audio/wav',
+  '.flac': 'audio/flac',
+  '.ogg': 'audio/ogg',
+  '.opus': 'audio/ogg',
+  '.wma': 'audio/x-ms-wma',
+  '.webm': 'audio/webm',
+  '.mp4': 'video/mp4',
+  '.m4v': 'video/mp4',
+  '.mkv': 'video/x-matroska',
+  '.avi': 'video/x-msvideo',
+  '.mov': 'video/quicktime',
+};
+
+// ─── Local File Streaming Route (Desktop App — Range + Unicode/# safe) ───────
+app.get('/api/local-file', async (req, res) => {
   const filePath = req.query.path;
   if (!filePath || typeof filePath !== 'string') {
     return res.status(400).json({ error: 'Missing file path' });
   }
-  const resolved = path.resolve(filePath);
+  let resolved = path.resolve(filePath);
+  if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) {
+    // Fallback: if the user moved/reorganized a downloaded song, find it by [videoId] inside current downloads dir
+    const idMatch = path.basename(filePath).match(/\[([a-zA-Z0-9_-]{11})\]/);
+    if (idMatch) {
+      const baseDir = await getDownloadDir('audio');
+      const relocated = findExistingDownloadedFile(baseDir, idMatch[1]);
+      if (relocated && fs.existsSync(relocated)) {
+        resolved = relocated;
+      }
+    }
+  }
   if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) {
     return res.status(404).json({ error: 'File not found' });
   }
+
+  const stat = fs.statSync(resolved);
+  const fileSize = stat.size;
+  const ext = path.extname(resolved).toLowerCase();
+  const contentType = LOCAL_MIME_TYPES[ext] || 'application/octet-stream';
+
   res.setHeader('Access-Control-Allow-Origin', '*');
-  return res.sendFile(resolved);
+  res.setHeader('Accept-Ranges', 'bytes');
+  res.setHeader('Content-Type', contentType);
+
+  const range = req.headers.range;
+  if (range) {
+    const parts = range.replace(/bytes=/, '').split('-');
+    const start = parseInt(parts[0], 10);
+    const end = parts[1] ? Math.min(parseInt(parts[1], 10), fileSize - 1) : fileSize - 1;
+    if (isNaN(start) || start >= fileSize || start > end) {
+      res.setHeader('Content-Range', `bytes */${fileSize}`);
+      return res.status(416).end();
+    }
+    res.status(206);
+    res.setHeader('Content-Range', `bytes ${start}-${end}/${fileSize}`);
+    res.setHeader('Content-Length', end - start + 1);
+    const stream = fs.createReadStream(resolved, { start, end });
+    stream.on('error', () => { if (!res.headersSent) res.status(500).end(); });
+    return stream.pipe(res);
+  }
+
+  res.setHeader('Content-Length', fileSize);
+  const stream = fs.createReadStream(resolved);
+  stream.on('error', () => { if (!res.headersSent) res.status(500).end(); });
+  return stream.pipe(res);
 });
 
 // ─── Server Start ────────────────────────────────────────────────────────────

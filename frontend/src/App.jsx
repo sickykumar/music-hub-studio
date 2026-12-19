@@ -1,4 +1,4 @@
-import { useState, useEffect, lazy, Suspense } from 'react';
+import { useState, useEffect } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { AnimatePresence } from 'framer-motion';
 
@@ -11,14 +11,14 @@ import DropZone from './components/ui/DropZone.jsx';
 import BeatReactiveBackground from './components/ui/BeatReactiveBackground.jsx';
 
 import Home from './pages/Home.jsx';
-const OnlineHub = lazy(() => import('./pages/OnlineHub.jsx'));
-const VideoSongs = lazy(() => import('./pages/VideoSongs.jsx'));
-const Library = lazy(() => import('./pages/Library.jsx'));
-const Playlists = lazy(() => import('./pages/Playlists.jsx'));
-const Favorites = lazy(() => import('./pages/Favorites.jsx'));
-const History = lazy(() => import('./pages/History.jsx'));
-const AiFeatures = lazy(() => import('./pages/AiFeatures.jsx'));
-const Settings = lazy(() => import('./pages/Settings.jsx'));
+import OnlineHub from './pages/OnlineHub.jsx';
+import VideoSongs from './pages/VideoSongs.jsx';
+import Library from './pages/Library.jsx';
+import Playlists from './pages/Playlists.jsx';
+import Favorites from './pages/Favorites.jsx';
+import History from './pages/History.jsx';
+import AiFeatures from './pages/AiFeatures.jsx';
+import Settings from './pages/Settings.jsx';
 
 import { usePlayer } from './hooks/usePlayer.jsx';
 import { useDynamicTheme } from './hooks/useDynamicTheme.jsx';
@@ -107,25 +107,20 @@ export default function App() {
           className="flex-1 min-w-0 flex flex-col overflow-hidden relative transition-all duration-300"
           style={{ background: 'transparent' }}
         >
-          <div
-            className="flex-1 overflow-y-auto overflow-x-hidden"
-            style={{ transform: 'translateZ(0)', WebkitOverflowScrolling: 'touch' }}
-          >
-            <Suspense fallback={null}>
-              <Routes>
-                <Route path="/" element={<Navigate to="/home" replace />} />
-                <Route path="/home" element={<Home />} />
-                <Route path="/online-hub" element={<OnlineHub />} />
-                <Route path="/videos" element={<VideoSongs />} />
-                <Route path="/library" element={<Library />} />
-                <Route path="/playlists" element={<Playlists />} />
-                <Route path="/favorites" element={<Favorites />} />
-                <Route path="/history" element={<History />} />
-                <Route path="/ai-features" element={<AiFeatures />} />
-                <Route path="/settings" element={<Settings />} />
-                <Route path="*" element={<Navigate to="/home" replace />} />
-              </Routes>
-            </Suspense>
+          <div className="flex-1 overflow-y-auto overflow-x-hidden">
+            <Routes>
+              <Route path="/" element={<Navigate to="/home" replace />} />
+              <Route path="/home" element={<Home />} />
+              <Route path="/online-hub" element={<OnlineHub />} />
+              <Route path="/videos" element={<VideoSongs />} />
+              <Route path="/library" element={<Library />} />
+              <Route path="/playlists" element={<Playlists />} />
+              <Route path="/favorites" element={<Favorites />} />
+              <Route path="/history" element={<History />} />
+              <Route path="/ai-features" element={<AiFeatures />} />
+              <Route path="/settings" element={<Settings />} />
+              <Route path="*" element={<Navigate to="/home" replace />} />
+            </Routes>
           </div>
 
           <AnimatePresence>
