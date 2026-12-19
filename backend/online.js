@@ -1,8 +1,109 @@
 import axios from 'axios';
 import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
+import { execFile } from 'child_process';
+import { fileURLToPath } from 'url';
 import { Ytdl } from '@distube/ytdl-core';
 
+const __onlineDir = path.dirname(fileURLToPath(import.meta.url));
 const ytdl = new Ytdl();
+
+export function getYtDlpPath() {
+  const candidates = [
+    process.env.YTDLP_PATH,
+    path.join(__onlineDir, 'bin', 'yt-dlp.exe'),
+    path.join(__onlineDir, 'bin', 'yt-dlp'),
+  ].filter(Boolean);
+  for (const p of candidates) {
+    if (fs.existsSync(p)) return p;
+  }
+  return null;
+}
+
+function runYtDlp(args, timeout = 25000) {
+  return new Promise((resolve, reject) => {
+    const bin = getYtDlpPath();
+    if (!bin) return reject(new Error('yt-dlp binary not found'));
+    execFile(bin, args, { timeout, maxBuffer: 8 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
+      if (err) return reject(new Error(stderr?.trim() || err.message));
+      resolve({ stdout: String(stdout || '').trim(), stderr: String(stderr || '').trim() });
+    });
+  });
+}
+
+async function resolveAudioWithYtDlp(videoId) {
+  const bin = getYtDlpPath();
+  if (!bin) return null;
+  const { stdout } = await runYtDlp([
+    '--no-warnings',
+    '--no-playlist',
+    '-f', 'bestaudio[ext=m4a]/bestaudio',
+    '--print', '%(url)s\n%(ext)s\n%(filesize,filesize_approx)s',
+    `https://www.youtube.com/watch?v=${videoId}`,
+  ], 20000);
+  const lines = stdout.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const url = lines[0];
+  if (!url || !url.startsWith('http')) return null;
+  const ext = (lines[1] || 'm4a').toLowerCase();
+  const sizeVal = Number(lines[2]);
+  return {
+    url,
+    ua: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',
+    mimeType: ext === 'webm' ? 'audio/webm' : 'audio/mp4',
+    contentLength: Number.isFinite(sizeVal) && sizeVal > 0 ? String(sizeVal) : null,
+    engine: 'yt-dlp',
+  };
+}
+
+export async function downloadWithYtDlp(videoId, outputPath) {
+  const bin = getYtDlpPath();
+  if (!bin) return false;
+  await runYtDlp([
+    '--no-warnings',
+    '--no-playlist',
+    '--no-part',
+    '-f', 'bestaudio[ext=m4a]/bestaudio',
+    '-o', outputPath,
+    `https://www.youtube.com/watch?v=${videoId}`,
+  ], 180000);
+  return fs.existsSync(outputPath) && fs.statSync(outputPath).size > 10000;
+}
+
+export async function getYtDlpVersion() {
+  const bin = getYtDlpPath();
+  if (!bin) return null;
+  try {
+    const { stdout } = await runYtDlp(['--version'], 10000);
+    return stdout || null;
+  } catch {
+    return null;
+  }
+}
+
+export async function updateYtDlpBinary() {
+  const binDir = path.join(__onlineDir, 'bin');
+  if (!fs.existsSync(binDir)) fs.mkdirSync(binDir, { recursive: true });
+  const target = getYtDlpPath() || path.join(binDir, process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp');
+
+  if (fs.existsSync(target)) {
+    try {
+      const { stdout, stderr } = await runYtDlp(['-U'], 120000);
+      const version = await getYtDlpVersion();
+      return { ok: true, version, message: stdout || stderr || 'yt-dlp updated' };
+    } catch (_) {
+      // Fallback: download fresh binary directly from official GitHub release
+    }
+  }
+
+  const dlUrl = process.platform === 'win32'
+    ? 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe'
+    : 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp';
+  const res = await axios.get(dlUrl, { responseType: 'arraybuffer', timeout: 120000 });
+  fs.writeFileSync(target, Buffer.from(res.data));
+  const version = await getYtDlpVersion();
+  return { ok: true, version, message: `Installed yt-dlp ${version || 'latest'}` };
+}
 
 function hashPassword(password) {
   return crypto.createHash('sha256').update(password).digest('hex');
@@ -70,53 +171,70 @@ export function invalidateStreamCache(videoId) {
   if (videoId) streamCache.delete(videoId);
 }
 
-export async function getYouTubeAudioStream(videoId) {
+export async function getYouTubeAudioStream(videoId, { skipYtdl = false } = {}) {
   if (!videoId || !/^[a-zA-Z0-9_-]{11}$/.test(videoId)) return null;
 
-  const cached = streamCache.get(videoId);
-  if (cached && Date.now() < cached.expiresAt) {
-    return cached.data;
-  }
+  if (!skipYtdl) {
+    const cached = streamCache.get(videoId);
+    if (cached && Date.now() < cached.expiresAt) {
+      return cached.data;
+    }
 
-  // Primary: @distube/ytdl-core (handles n-challenge & PO token so all chunks play without 403)
-  try {
-    const info = await ytdl.getInfo(`https://www.youtube.com/watch?v=${videoId}`);
-    const audioFormats = (info.formats || [])
-      .filter(f => f.hasAudio && !f.hasVideo && f.url)
-      .sort((a, b) => {
-        const aMp4 = a.mimeType?.includes('audio/mp4') ? 1 : 0;
-        const bMp4 = b.mimeType?.includes('audio/mp4') ? 1 : 0;
-        if (aMp4 !== bMp4) return bMp4 - aMp4;
-        return (b.audioBitrate || b.bitrate || 0) - (a.audioBitrate || a.bitrate || 0);
-      });
-
-    const ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36';
-    for (const candidate of audioFormats) {
-      try {
-        // Probe 1 byte so 403 URLs are never returned or cached
-        await axios.get(candidate.url, {
-          headers: { 'User-Agent': ua, Range: 'bytes=0-0' },
-          responseType: 'arraybuffer',
-          timeout: 5000
-        });
-        const data = {
-          url: candidate.url,
-          ua,
-          mimeType: candidate.mimeType?.split(';')[0] || 'audio/mp4',
-          contentLength: candidate.contentLength || null
-        };
+    // Primary: yt-dlp (industry-standard, solves YouTube n-challenge & PO-token — minimal 403s)
+    try {
+      const ytdlpData = await resolveAudioWithYtDlp(videoId);
+      if (ytdlpData?.url) {
         if (streamCache.size >= 100) {
           const oldestKey = streamCache.keys().next().value;
           streamCache.delete(oldestKey);
         }
-        streamCache.set(videoId, { data, expiresAt: Date.now() + STREAM_CACHE_TTL_MS });
-        return data;
-      } catch (_) {
-        // Try next ytdl format or fall through to Innertube clients
+        streamCache.set(videoId, { data: ytdlpData, expiresAt: Date.now() + STREAM_CACHE_TTL_MS });
+        return ytdlpData;
       }
+    } catch (err) {
+      console.warn('yt-dlp stream resolve failed, falling back:', err.message);
     }
-  } catch (err) {
-    console.warn('ytdl.getInfo failed, falling back to Innertube:', err.message);
+
+    // Secondary: @distube/ytdl-core
+    try {
+      const info = await ytdl.getInfo(`https://www.youtube.com/watch?v=${videoId}`);
+      const audioFormats = (info.formats || [])
+        .filter(f => f.hasAudio && !f.hasVideo && f.url)
+        .sort((a, b) => {
+          const aMp4 = a.mimeType?.includes('audio/mp4') ? 1 : 0;
+          const bMp4 = b.mimeType?.includes('audio/mp4') ? 1 : 0;
+          if (aMp4 !== bMp4) return bMp4 - aMp4;
+          return (b.audioBitrate || b.bitrate || 0) - (a.audioBitrate || a.bitrate || 0);
+        });
+
+      const ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36';
+      for (const candidate of audioFormats) {
+        try {
+          // Probe 1 byte so 403 URLs are never returned or cached
+          await axios.get(candidate.url, {
+            headers: { 'User-Agent': ua, Range: 'bytes=0-0' },
+            responseType: 'arraybuffer',
+            timeout: 5000
+          });
+          const data = {
+            url: candidate.url,
+            ua,
+            mimeType: candidate.mimeType?.split(';')[0] || 'audio/mp4',
+            contentLength: candidate.contentLength || null
+          };
+          if (streamCache.size >= 100) {
+            const oldestKey = streamCache.keys().next().value;
+            streamCache.delete(oldestKey);
+          }
+          streamCache.set(videoId, { data, expiresAt: Date.now() + STREAM_CACHE_TTL_MS });
+          return data;
+        } catch (_) {
+          // Try next ytdl format or fall through to Innertube clients
+        }
+      }
+    } catch (err) {
+      console.warn('ytdl.getInfo failed, falling back to Innertube:', err.message);
+    }
   }
 
   // Fallback: direct Innertube clients

@@ -8,7 +8,7 @@ import { pathToFileURL } from 'url';
 import { spawn } from 'child_process';
 import ffmpegPath from 'ffmpeg-static';
 import { connectDb, Media, Playlist, History, Settings, Profile, User } from './db.js';
-import { searchYouTube, extractVideoId, findYouTubeVideoId, getYouTubeAudioStream, invalidateStreamCache, getYouTubeVideoStreams, invalidateVideoCache } from './online.js';
+import { searchYouTube, extractVideoId, findYouTubeVideoId, getYouTubeAudioStream, invalidateStreamCache, getYouTubeVideoStreams, invalidateVideoCache, downloadWithYtDlp, getYtDlpVersion, updateYtDlpBinary } from './online.js';
 import crypto from 'crypto';
 
 const app = express();
@@ -384,7 +384,8 @@ app.get('/api/online/stream/:videoId', async (req, res) => {
       }
       if (err.response?.status === 403) {
         invalidateStreamCache(videoId);
-        stream = await getYouTubeAudioStream(videoId);
+        // Switch directly to Innertube IOS/ANDROID client on 403 retry
+        stream = await getYouTubeAudioStream(videoId, { skipYtdl: true });
         if (!stream?.url) throw err;
         upstream = await fetchUpstream(stream);
       } else {
@@ -963,6 +964,21 @@ function findExistingDownloadedFile(rootDir, videoId) {
   return null;
 }
 
+// ─── YouTube Engine (yt-dlp) Status & 1-Click Update ────────────────────────
+app.get('/api/online/engine-status', async (req, res) => {
+  const version = await getYtDlpVersion();
+  res.json({ ok: true, engine: version ? 'yt-dlp' : 'fallback', version });
+});
+
+app.post('/api/online/update-engine', async (req, res) => {
+  try {
+    const result = await updateYtDlpBinary();
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message || 'Failed to update yt-dlp' });
+  }
+});
+
 // ─── Download YouTube Track to PC ────────────────────────────────────────────
 app.post('/api/online/download', async (req, res) => {
   try {
@@ -1040,65 +1056,84 @@ app.post('/api/online/download', async (req, res) => {
       .trim()
       .slice(0, 120);
 
-    let stream = null;
     let rawFilePath = null;
     let ext = '.m4a';
-    let lastDlErr = null;
+    let downloadedViaYtDlp = false;
 
-    for (let attempt = 0; attempt < 2; attempt++) {
-      if (attempt > 0) invalidateStreamCache(videoId);
-      stream = await getYouTubeAudioStream(videoId);
-      if (!stream?.url) {
-        if (attempt === 1) {
-          return res.status(404).json({ ok: false, error: 'No downloadable audio stream found' });
-        }
-        continue;
+    // Primary: Download directly via yt-dlp (immune to most YouTube 403 / PO-token blocks)
+    try {
+      const ytdlpRaw = path.join(categoryDir, `.tmp-${videoId}-${Date.now()}.m4a`);
+      const ok = await downloadWithYtDlp(videoId, ytdlpRaw);
+      if (ok) {
+        rawFilePath = ytdlpRaw;
+        ext = '.m4a';
+        downloadedViaYtDlp = true;
+      } else if (fs.existsSync(ytdlpRaw)) {
+        fs.unlinkSync(ytdlpRaw);
       }
-
-      ext = stream.mimeType?.includes('webm') ? '.webm' : '.m4a';
-      rawFilePath = path.join(categoryDir, `.tmp-${videoId}-${Date.now()}${ext}`);
-      const total = Number(stream.contentLength) || 0;
-      const CHUNK = 1024 * 1024;
-      const writeStream = fs.createWriteStream(rawFilePath);
-
-      try {
-        if (total > 0) {
-          for (let start = 0; start < total; start += CHUNK) {
-            const end = Math.min(start + CHUNK - 1, total - 1);
-            const chunkRes = await axios.get(stream.url, {
-              headers: { 'User-Agent': stream.ua, Range: `bytes=${start}-${end}` },
-              responseType: 'arraybuffer',
-              timeout: 20000,
-            });
-            writeStream.write(Buffer.from(chunkRes.data));
-          }
-        } else {
-          const fullRes = await axios.get(stream.url, {
-            headers: { 'User-Agent': stream.ua },
-            responseType: 'arraybuffer',
-            timeout: 30000,
-          });
-          writeStream.write(Buffer.from(fullRes.data));
-        }
-        await new Promise((resolve, reject) => {
-          writeStream.end(resolve);
-          writeStream.on('error', reject);
-        });
-        lastDlErr = null;
-        break;
-      } catch (dlErr) {
-        writeStream.destroy();
-        if (rawFilePath && fs.existsSync(rawFilePath)) fs.unlinkSync(rawFilePath);
-        lastDlErr = dlErr;
-        if (dlErr?.response?.status === 403 && attempt === 0) {
-          console.warn(`403 on download for ${videoId}, refreshing stream and retrying...`);
-          continue;
-        }
-        throw dlErr;
-      }
+    } catch (ytErr) {
+      console.warn(`yt-dlp download failed for ${videoId}, falling back to HTTP stream:`, ytErr.message);
     }
 
-    if (lastDlErr) throw lastDlErr;
+    if (!downloadedViaYtDlp) {
+      let stream = null;
+      let lastDlErr = null;
+
+      for (let attempt = 0; attempt < 2; attempt++) {
+        if (attempt > 0) invalidateStreamCache(videoId);
+        stream = await getYouTubeAudioStream(videoId, { skipYtdl: attempt > 0 });
+        if (!stream?.url) {
+          if (attempt === 1) {
+            return res.status(404).json({ ok: false, error: 'No downloadable audio stream found' });
+          }
+          continue;
+        }
+
+        ext = stream.mimeType?.includes('webm') ? '.webm' : '.m4a';
+        rawFilePath = path.join(categoryDir, `.tmp-${videoId}-${Date.now()}${ext}`);
+        const total = Number(stream.contentLength) || 0;
+        const CHUNK = 1024 * 1024;
+        const writeStream = fs.createWriteStream(rawFilePath);
+
+        try {
+          if (total > 0) {
+            for (let start = 0; start < total; start += CHUNK) {
+              const end = Math.min(start + CHUNK - 1, total - 1);
+              const chunkRes = await axios.get(stream.url, {
+                headers: { 'User-Agent': stream.ua, Range: `bytes=${start}-${end}` },
+                responseType: 'arraybuffer',
+                timeout: 20000,
+              });
+              writeStream.write(Buffer.from(chunkRes.data));
+            }
+          } else {
+            const fullRes = await axios.get(stream.url, {
+              headers: { 'User-Agent': stream.ua },
+              responseType: 'arraybuffer',
+              timeout: 30000,
+            });
+            writeStream.write(Buffer.from(fullRes.data));
+          }
+          await new Promise((resolve, reject) => {
+            writeStream.end(resolve);
+            writeStream.on('error', reject);
+          });
+          lastDlErr = null;
+          break;
+        } catch (dlErr) {
+          writeStream.destroy();
+          if (rawFilePath && fs.existsSync(rawFilePath)) fs.unlinkSync(rawFilePath);
+          lastDlErr = dlErr;
+          if (dlErr?.response?.status === 403 && attempt === 0) {
+            console.warn(`403 on download for ${videoId}, refreshing stream and retrying...`);
+            continue;
+          }
+          throw dlErr;
+        }
+      }
+
+      if (lastDlErr) throw lastDlErr;
+    }
 
     const outExt = targetFormat === 'original' ? ext : `.${targetFormat}`;
     const targetOutPath = path.join(categoryDir, `${safeName} [${videoId}]${outExt}`);

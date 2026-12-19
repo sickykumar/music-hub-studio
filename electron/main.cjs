@@ -240,6 +240,31 @@ ipcMain.handle('system:openDefaultApps', async () => {
   await shell.openExternal('ms-settings:defaultapps');
   return true;
 });
+ipcMain.handle('system:openExternal', async (_, url) => {
+  if (typeof url === 'string' && /^https:\/\//i.test(url)) {
+    await shell.openExternal(url);
+    return true;
+  }
+  return false;
+});
+ipcMain.handle('updater:getVersion', () => app.getVersion());
+ipcMain.handle('updater:check', async () => {
+  if (!app.isPackaged) {
+    return { ok: false, dev: true, message: 'Auto-update works only in the installed Windows app.' };
+  }
+  try {
+    const res = await autoUpdater.checkForUpdates();
+    return { ok: true, version: res?.updateInfo?.version || app.getVersion() };
+  } catch (err) {
+    return { ok: false, message: err?.message || 'Could not check for updates.' };
+  }
+});
+ipcMain.handle('updater:install', () => {
+  if (!app.isPackaged) return false;
+  isQuitting = true;
+  setImmediate(() => autoUpdater.quitAndInstall(false, true));
+  return true;
+});
 ipcMain.on('win:minimize', () => mainWindow?.minimize());
 ipcMain.on('win:maximize', () => {
   if (!mainWindow) return;
@@ -263,14 +288,42 @@ app.whenReady().then(async () => {
 
   if (app.isPackaged) {
     try {
+      const sendStatus = (payload) => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('updater:status', payload);
+        }
+      };
       autoUpdater.autoDownload = true;
       autoUpdater.autoInstallOnAppQuit = true;
-      autoUpdater.on('error', (err) => logStartupError(err));
+      autoUpdater.on('checking-for-update', () => sendStatus({ status: 'checking' }));
+      autoUpdater.on('update-available', (info) => sendStatus({ status: 'available', version: info?.version }));
+      autoUpdater.on('update-not-available', (info) => sendStatus({ status: 'up-to-date', version: info?.version || app.getVersion() }));
+      autoUpdater.on('download-progress', (p) => sendStatus({ status: 'downloading', percent: Math.round(p?.percent || 0) }));
+      autoUpdater.on('update-downloaded', (info) => sendStatus({ status: 'downloaded', version: info?.version }));
+      autoUpdater.on('error', (err) => {
+        logStartupError(err);
+        sendStatus({ status: 'error', message: err?.message || 'Update check failed' });
+      });
       autoUpdater.checkForUpdatesAndNotify().catch((err) => logStartupError(err));
     } catch (err) {
       logStartupError(err);
     }
   }
+
+  // Silent background auto-update for yt-dlp (once per 24h) so YouTube 403s stay permanently fixed
+  try {
+    const stampPath = path.join(app.getPath('userData'), 'ytdlp-last-update.txt');
+    const lastTs = fs.existsSync(stampPath) ? Number(fs.readFileSync(stampPath, 'utf8')) || 0 : 0;
+    if (Date.now() - lastTs > 24 * 60 * 60 * 1000) {
+      setTimeout(() => {
+        fetch(`${backendUrl}/api/online/update-engine`, { method: 'POST' })
+          .then((r) => {
+            if (r.ok) fs.writeFileSync(stampPath, String(Date.now()), 'utf8');
+          })
+          .catch(() => {});
+      }, 15000);
+    }
+  } catch (_) {}
 
   try {
     globalShortcut.register('MediaPlayPause', () => mainWindow?.webContents.send('tray:action', 'toggle-play'));

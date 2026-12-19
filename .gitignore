@@ -13,6 +13,7 @@ out/
 
 # Local runtime data & caches
 backend/data/
+backend/bin/
 *-player-script.js
 *.log
 npm-debug.log*

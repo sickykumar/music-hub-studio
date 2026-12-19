@@ -8,6 +8,7 @@ import MiniPlayer from './components/player/MiniPlayer.jsx';
 import NowPlaying from './components/player/NowPlaying.jsx';
 import ToastContainer from './components/ui/Toast.jsx';
 import DropZone from './components/ui/DropZone.jsx';
+import BeatReactiveBackground from './components/ui/BeatReactiveBackground.jsx';
 
 import Home from './pages/Home.jsx';
 const OnlineHub = lazy(() => import('./pages/OnlineHub.jsx'));
@@ -26,7 +27,7 @@ export default function App() {
   useDynamicTheme();
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState(window.innerWidth < 960);
-  const { currentMedia, playMedia, togglePlay, playNext, playPrev, seekSeconds, volume, changeVolume, toggleMute, showNowPlaying, setShowNowPlaying, activeVideoMedia, setActiveVideoMedia } = usePlayer();
+  const { currentMedia, playMedia, togglePlay, playNext, playPrev, seekSeconds, volume, changeVolume, toggleMute, showNowPlaying, setShowNowPlaying, activeVideoMedia, setActiveVideoMedia, isPlaying, analyser } = usePlayer();
 
   // Electron System Tray playback controls
   useEffect(() => {
@@ -90,21 +91,26 @@ export default function App() {
 
   return (
     <DropZone
-      className="flex flex-col h-screen w-screen overflow-hidden"
-      style={{ background: 'var(--bg-primary)', color: 'var(--text-primary)' }}
+      className="relative flex flex-col h-screen w-screen overflow-hidden"
+      style={{ background: 'var(--os-bg-gradient, var(--bg-primary))', color: 'var(--os-text-primary, var(--text-primary))' }}
     >
+      {/* Full-screen beat-reactive ambient color canvas behind Top Nav, Sidebar & every page */}
+      <BeatReactiveBackground isPlaying={isPlaying} analyser={analyser} />
+
+      <div className="relative z-10 flex flex-col h-full w-full overflow-hidden">
       <TitleBar />
 
       <div className="flex flex-1 min-h-0 overflow-hidden relative">
         <Sidebar collapsed={sidebarCollapsed} onToggle={() => setSidebarCollapsed((p) => !p)} />
 
         <main
-          className="flex-1 min-w-0 flex flex-col overflow-hidden relative transition-colors duration-300"
-          style={{
-            background: 'radial-gradient(circle at 85% 10%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 52%), var(--bg-primary)',
-          }}
+          className="flex-1 min-w-0 flex flex-col overflow-hidden relative transition-all duration-300"
+          style={{ background: 'transparent' }}
         >
-          <div className="flex-1 overflow-y-auto overflow-x-hidden">
+          <div
+            className="flex-1 overflow-y-auto overflow-x-hidden"
+            style={{ transform: 'translateZ(0)', WebkitOverflowScrolling: 'touch' }}
+          >
             <Suspense fallback={null}>
               <Routes>
                 <Route path="/" element={<Navigate to="/home" replace />} />
@@ -161,6 +167,7 @@ export default function App() {
         </div>
       )}
       <ToastContainer />
+      </div>
     </DropZone>
   );
 }

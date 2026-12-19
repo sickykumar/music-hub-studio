@@ -1,7 +1,7 @@
 import { createContext, useContext, useState, useCallback, useEffect } from 'react';
 import { MOODS } from '../data/moods.js';
 import { ipc } from '../utils/ipc.js';
-import { useTheme } from './useTheme.jsx';
+import { useTheme } from '../components/theme-customizer/index.js';
 
 const MoodContext = createContext(null);
 

@@ -1,4 +1,4 @@
-import { motion } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
 import { ChevronUp, Heart, Sliders } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { usePlayer, REPEAT_NONE } from '../../hooks/usePlayer.jsx';
@@ -30,17 +30,26 @@ export default function MiniPlayer() {
 
   return (
     <motion.div
-      initial={{ y: 60, opacity: 0 }}
-      animate={{ y: 0, opacity: 1 }}
-      exit={{ y: 60, opacity: 0 }}
-      className="relative z-40 mx-3 sm:mx-5 mb-3 sm:mb-4 rounded-[26px] border border-white/[0.1] backdrop-blur-3xl transition-colors duration-300"
+      initial={{ y: 80, opacity: 0, scale: 0.96 }}
+      animate={{ y: 0, opacity: 1, scale: 1 }}
+      exit={{ y: 80, opacity: 0, scale: 0.96 }}
+      transition={{ type: 'spring', stiffness: 320, damping: 28 }}
+      className="relative z-40 mx-3 sm:mx-5 mb-3 sm:mb-4 rounded-[28px] border backdrop-blur-xl transition-colors duration-300"
       style={{
-        background: 'color-mix(in srgb, var(--bg-card) 92%, transparent)',
-        boxShadow: '0 24px 70px -10px rgba(0,0,0,0.85), 0 0 50px -20px color-mix(in srgb, var(--accent) 45%, transparent)',
+        background: 'color-mix(in srgb, var(--os-bg-void, #060913) 58%, transparent)',
+        borderColor: 'var(--os-border-glow, var(--os-border-subtle))',
+        boxShadow: '0 24px 70px -12px rgba(2,6,23,0.72), 0 0 42px -18px var(--os-accent-1)',
       }}
     >
-      {/* Top rim light */}
-      <div className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-orange-200/50 to-transparent" />
+      {/* Luminous animated top rim light */}
+      <motion.div
+        animate={isPlaying ? { opacity: [0.45, 0.95, 0.45] } : { opacity: 0.45 }}
+        transition={{ duration: 2.6, repeat: Infinity, ease: 'easeInOut' }}
+        className="pointer-events-none absolute inset-x-10 top-0 h-[1.5px] rounded-full"
+        style={{
+          background: 'linear-gradient(90deg, transparent, var(--os-accent-1), var(--os-accent-3), var(--os-accent-2), transparent)',
+        }}
+      />
 
       <ProgressBar
         currentTime={currentTime}
@@ -49,38 +58,58 @@ export default function MiniPlayer() {
       />
 
       <div className="flex flex-wrap sm:grid sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center justify-between gap-3 px-4 sm:px-6 pb-3.5 pt-1.5">
-        {/* Track Info */}
-        <div
+        {/* Track Info with Spinning Glow Disc Artwork */}
+        <motion.div
+          whileHover={{ x: 2 }}
           onClick={() => setShowNowPlaying(true)}
           className="flex items-center gap-3.5 min-w-0 cursor-pointer group flex-1 sm:flex-initial"
         >
-          <div className="relative h-12 w-12 rounded-[14px] overflow-hidden ring-1 ring-white/15 bg-zinc-900 flex-shrink-0 shadow-[0_8px_24px_-6px_rgba(0,0,0,0.8)]">
-            {currentMedia.thumbnail && !imgError ? (
-              <img
-                src={currentMedia.thumbnail}
-                alt=""
-                onError={() => setImgError(true)}
-                className="h-full w-full object-cover"
-              />
-            ) : (
-              <ThreeDArtwork id={currentMedia.id} title={currentMedia.title} isCompact />
-            )}
+          <div className="relative h-13 w-13 shrink-0 flex items-center justify-center">
             {isPlaying && (
-              <div className="absolute inset-0 flex items-center justify-center bg-black/55">
-                <EqualizerBars isPlaying={true} bars={3} />
-              </div>
+              <motion.div
+                animate={{ rotate: 360 }}
+                transition={{ duration: 8, repeat: Infinity, ease: 'linear' }}
+                className="absolute -inset-1 rounded-full opacity-75 blur-[2px] pointer-events-none"
+                style={{
+                  background: 'conic-gradient(from 0deg, var(--os-accent-1), var(--os-accent-3), var(--os-accent-2), var(--os-accent-1))',
+                }}
+              />
             )}
+            <div
+              className={`relative h-12 w-12 rounded-full overflow-hidden ring-2 ring-white/25 bg-slate-900 flex-shrink-0 shadow-xl ${
+                isPlaying ? 'animate-rotate-vinyl' : ''
+              }`}
+            >
+              {currentMedia.thumbnail && !imgError ? (
+                <img
+                  src={currentMedia.thumbnail}
+                  alt=""
+                  onError={() => setImgError(true)}
+                  className="h-full w-full object-cover brightness-110"
+                />
+              ) : (
+                <ThreeDArtwork id={currentMedia.id} title={currentMedia.title} isCompact />
+              )}
+              {isPlaying && (
+                <div className="absolute inset-0 flex items-center justify-center bg-black/35">
+                  <EqualizerBars isPlaying={true} bars={3} />
+                </div>
+              )}
+            </div>
           </div>
 
           <div className="min-w-0">
-            <p className="text-[13px] sm:text-sm font-bold text-white truncate group-hover:text-orange-200 transition-colors">
+            <p
+              className="text-[13px] sm:text-sm font-black truncate transition-opacity group-hover:opacity-90"
+              style={{ color: 'var(--os-text-primary)' }}
+            >
               {currentMedia.title}
             </p>
-            <p className="text-[12px] text-zinc-500 truncate">
+            <p className="text-[11px] font-semibold truncate" style={{ color: 'var(--os-text-muted)' }}>
               {currentMedia.artist || 'Unknown Artist'}
             </p>
           </div>
-        </div>
+        </motion.div>
 
         {/* Transport Controls */}
         <PlaybackControls
@@ -95,53 +124,73 @@ export default function MiniPlayer() {
         />
 
         {/* Right Utilities */}
-        <div className="flex items-center justify-end gap-1 sm:gap-2">
-          <button
+        <div className="flex items-center justify-end gap-1.5 sm:gap-2">
+          <motion.button
+            whileHover={{ scale: 1.15 }}
+            whileTap={{ scale: 0.88 }}
             onClick={() => toggleFavorite(currentMedia.id)}
             title="Favorite"
-            className="p-2 rounded-full hover:bg-white/10 text-zinc-400 hover:text-rose-400 transition-colors"
+            className="w-9 h-9 rounded-full glass-pill flex items-center justify-center cursor-pointer transition-colors"
+            style={{ color: currentMedia.favorite ? '#f43f5e' : 'var(--os-text-secondary)' }}
           >
             <Heart
               size={16}
-              className={currentMedia.favorite ? 'text-rose-400' : ''}
               fill={currentMedia.favorite ? 'currentColor' : 'none'}
             />
-          </button>
+          </motion.button>
 
           <div className="relative">
-            <button
+            <motion.button
+              whileHover={{ scale: 1.12 }}
+              whileTap={{ scale: 0.9 }}
               onClick={() => setShowEq((v) => !v)}
               title="Equalizer Presets"
-              className={`p-2 rounded-full transition-colors ${showEq ? 'bg-orange-500/20 text-orange-300' : 'text-zinc-400 hover:text-white hover:bg-white/10'
-                }`}
+              className={`w-9 h-9 rounded-full flex items-center justify-center cursor-pointer transition-all ${
+                showEq ? 'sidebar-active-pill' : 'glass-pill opacity-85 hover:opacity-100'
+              }`}
             >
-              <Sliders size={16} />
-            </button>
+              <Sliders size={16} style={{ color: showEq ? 'var(--os-accent-1)' : undefined }} />
+            </motion.button>
 
-            {showEq && (
-              <div className="absolute bottom-14 right-0 z-50 w-60 rounded-[22px] border border-white/[0.12] bg-[#0d0a15]/95 p-3 shadow-[0_30px_70px_-10px_rgba(0,0,0,0.95)] backdrop-blur-3xl space-y-1">
-                <p className="px-2 pb-2 text-xs font-bold text-zinc-400 border-b border-white/10">
-                  Sound presets
-                </p>
-                <div className="max-h-48 overflow-y-auto space-y-1 pt-1">
-                  {presets.map((preset) => (
-                    <button
-                      key={preset.id}
-                      onClick={() => {
-                        setEqPreset(preset.id);
-                        setShowEq(false);
-                      }}
-                      className={`w-full text-left px-3 py-2 rounded-xl text-[13px] font-semibold transition-colors ${preset.id === activePresetId
-                          ? 'bg-gradient-to-r from-orange-500/25 to-rose-500/10 text-orange-200 ring-1 ring-inset ring-orange-300/25'
-                          : 'text-zinc-300 hover:bg-white/[0.07]'
+            <AnimatePresence>
+              {showEq && (
+                <motion.div
+                  initial={{ opacity: 0, y: 12, scale: 0.95 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 10, scale: 0.95 }}
+                  transition={{ duration: 0.18 }}
+                  className="absolute bottom-14 right-0 z-50 w-60 rounded-[22px] border p-3 shadow-[0_30px_70px_-10px_rgba(0,0,0,0.85)] backdrop-blur-2xl space-y-1"
+                  style={{
+                    background: 'var(--os-surface-glass-2)',
+                    borderColor: 'var(--os-border-glow, var(--os-border-subtle))',
+                  }}
+                >
+                  <p
+                    className="px-2 pb-2 text-xs font-bold border-b"
+                    style={{ color: 'var(--os-text-muted)', borderColor: 'var(--os-border-subtle)' }}
+                  >
+                    Sound Presets
+                  </p>
+                  <div className="max-h-48 overflow-y-auto space-y-1 pt-1">
+                    {presets.map((preset) => (
+                      <button
+                        key={preset.id}
+                        onClick={() => {
+                          setEqPreset(preset.id);
+                          setShowEq(false);
+                        }}
+                        className={`w-full text-left px-3 py-2 rounded-xl text-[13px] font-semibold transition-all cursor-pointer ${
+                          preset.id === activePresetId ? 'sidebar-active-pill' : 'hover:bg-white/[0.07]'
                         }`}
-                    >
-                      {preset.name}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
+                        style={{ color: 'var(--os-text-primary)' }}
+                      >
+                        {preset.name}
+                      </button>
+                    ))}
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
 
           <div className="hidden md:block">
@@ -153,13 +202,19 @@ export default function MiniPlayer() {
             />
           </div>
 
-          <button
+          <motion.button
+            whileHover={{ scale: 1.12, y: -2 }}
+            whileTap={{ scale: 0.9 }}
             onClick={() => setShowNowPlaying(true)}
             title="Expand Player"
-            className="p-2 rounded-full bg-white/[0.06] hover:bg-gradient-to-br hover:from-orange-400 hover:to-rose-500 border border-white/10 text-zinc-200 hover:text-white transition-all"
+            className="w-9 h-9 rounded-full text-white flex items-center justify-center shadow-lg cursor-pointer"
+            style={{
+              background: 'linear-gradient(135deg, var(--os-accent-1), var(--os-accent-2))',
+              boxShadow: '0 8px 20px -6px var(--os-accent-1)',
+            }}
           >
-            <ChevronUp size={16} />
-          </button>
+            <ChevronUp size={17} />
+          </motion.button>
         </div>
       </div>
     </motion.div>

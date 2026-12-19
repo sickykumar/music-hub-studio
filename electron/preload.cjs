@@ -22,4 +22,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('open-external-file', handler);
     return () => ipcRenderer.removeListener('open-external-file', handler);
   },
+  getAppVersion:    () => ipcRenderer.invoke('updater:getVersion'),
+  checkForUpdates:  () => ipcRenderer.invoke('updater:check'),
+  installUpdateNow: () => ipcRenderer.invoke('updater:install'),
+  openExternalUrl:  (url) => ipcRenderer.invoke('system:openExternal', url),
+  onUpdateStatus: (cb) => {
+    const handler = (_, payload) => cb(payload);
+    ipcRenderer.on('updater:status', handler);
+    return () => ipcRenderer.removeListener('updater:status', handler);
+  },
 });

@@ -5,7 +5,7 @@ import { HashRouter } from 'react-router-dom';
 import App from './App.jsx';
 import './styles.css';
 
-import { ThemeProvider }    from './hooks/useTheme.jsx';
+import { ThemeProvider }    from './components/theme-customizer/index.js';
 import { SettingsProvider } from './hooks/useSettings.jsx';
 import { LibraryProvider }  from './hooks/useLibrary.jsx';
 import { PlayerProvider }   from './hooks/usePlayer.jsx';

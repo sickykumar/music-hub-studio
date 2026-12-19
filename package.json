@@ -1,6 +1,6 @@
 {
   "name": "music-hub-player-desktop",
-  "version": "2.2.1",
+  "version": "3.0.0",
   "description": "Music Hub Player - Standalone Windows Desktop App",
   "main": "electron/main.cjs",
   "scripts": {

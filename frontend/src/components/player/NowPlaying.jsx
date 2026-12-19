@@ -243,17 +243,21 @@ export default function NowPlaying() {
     <AnimatePresence>
       {showNowPlaying && (
         <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: 20 }}
-          transition={{ duration: 0.22 }}
-          className="fixed inset-0 z-50 flex overflow-hidden bg-[#06080e]"
+          initial={{ opacity: 0, scale: 0.98, y: 24 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={{ opacity: 0, scale: 0.98, y: 24 }}
+          transition={{ type: 'spring', stiffness: 280, damping: 30 }}
+          className="fixed inset-0 z-50 flex overflow-hidden"
+          style={{ background: 'var(--os-bg-gradient, #06080e)' }}
         >
-          {/* Ambient Blurred Artwork Layer */}
+          {/* Clearer Vibrant Ambient Artwork Layer */}
           {currentMedia.thumbnail && (
             <div className="absolute inset-0 pointer-events-none select-none overflow-hidden">
-              <img src={currentMedia.thumbnail} alt="" className="w-full h-full object-cover scale-110 opacity-20 blur-[90px]" />
-              <div className="absolute inset-0 bg-gradient-to-b from-[#06080e]/75 via-[#070b14]/85 to-[#05070c]/95" />
+              <img src={currentMedia.thumbnail} alt="" className="w-full h-full object-cover scale-110 opacity-35 blur-[55px] saturate-150" />
+              <div
+                className="absolute inset-0"
+                style={{ background: 'radial-gradient(circle at 50% 35%, transparent 0%, color-mix(in srgb, var(--os-bg-void, #060913) 68%, transparent) 80%)' }}
+              />
             </div>
           )}
 
@@ -315,26 +319,33 @@ export default function NowPlaying() {
             {/* Bento Studio Grid */}
             <div className="flex-1 grid grid-cols-1 lg:grid-cols-2 gap-6 lg:gap-10 items-center">
               {/* Left Bento Card: Visual Stage */}
-              <div className="rounded-3xl border border-white/10 bg-white/[0.03] backdrop-blur-2xl p-5 sm:p-7 flex flex-col items-center gap-5 shadow-2xl">
+              <div
+                className="os-glass-card rounded-3xl p-5 sm:p-7 flex flex-col items-center gap-5 shadow-2xl"
+                style={{ borderColor: 'var(--os-border-glow, var(--os-border-subtle))' }}
+              >
                 <AnimatePresence mode="wait">
                   {activeTab === 'player' ? (
                     <motion.div
                       key="bento-art"
-                      initial={{ opacity: 0, scale: 0.95 }}
+                      initial={{ opacity: 0, scale: 0.94 }}
                       animate={{ opacity: 1, scale: 1 }}
-                      exit={{ opacity: 0, scale: 0.95 }}
+                      exit={{ opacity: 0, scale: 0.94 }}
                       onMouseMove={handleArtMove}
                       onMouseLeave={() => setTilt({ x: 0, y: 0 })}
-                      className="relative w-full max-w-[330px] aspect-square perspective-1000"
+                      className="relative w-full max-w-[340px] aspect-square perspective-1000"
                     >
-                      <div
-                        className="absolute -inset-3 rounded-[32px] blur-2xl opacity-30 transition-colors duration-500"
-                        style={{ background: `rgb(${dominantColor})` }}
+                      <motion.div
+                        animate={isPlaying ? { rotate: 360 } : { rotate: 0 }}
+                        transition={{ duration: 16, repeat: Infinity, ease: 'linear' }}
+                        className="absolute -inset-2.5 rounded-[34px] blur-xl opacity-55 pointer-events-none"
+                        style={{
+                          background: `conic-gradient(from 0deg, rgb(${dominantColor}), var(--os-accent-1), var(--os-accent-3), rgb(${dominantColor}))`,
+                        }}
                       />
                       <motion.div
                         animate={{ rotateX: tilt.x, rotateY: tilt.y }}
                         transition={{ type: 'spring', stiffness: 160, damping: 18 }}
-                        className="relative w-full h-full rounded-[26px] overflow-hidden border border-white/15 bg-slate-900 shadow-2xl"
+                        className="relative w-full h-full rounded-[26px] overflow-hidden border border-white/25 bg-slate-900 shadow-2xl"
                       >
                         {currentMedia.type === 'video' && !mpvMode ? (
                           <div ref={videoContainerRef} className="w-full h-full bg-black flex items-center justify-center" />
@@ -424,7 +435,10 @@ export default function NowPlaying() {
               </div>
 
               {/* Right Bento Card: Master Control Deck */}
-              <div className="rounded-3xl border border-white/10 bg-white/[0.04] backdrop-blur-3xl p-6 sm:p-8 shadow-2xl space-y-6">
+              <div
+                className="os-glass-card rounded-3xl p-6 sm:p-8 shadow-2xl space-y-6"
+                style={{ borderColor: 'var(--os-border-glow, var(--os-border-subtle))' }}
+              >
                 {/* Track Title & Favorite */}
                 <div className="flex items-start justify-between gap-4">
                   <div className="min-w-0 space-y-1.5">
@@ -459,7 +473,8 @@ export default function NowPlaying() {
                       className="h-full rounded-full relative transition-[width] duration-100"
                       style={{
                         width: `${Math.min(100, Math.max(0, progress * 100))}%`,
-                        background: `rgb(${dominantColor})`,
+                        background: `linear-gradient(90deg, var(--os-accent-1), var(--os-accent-3), rgb(${dominantColor}))`,
+                        boxShadow: `0 0 14px rgba(${dominantColor}, 0.55)`,
                       }}
                     >
                       <span className="absolute -right-2 top-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-white shadow-lg opacity-0 group-hover:opacity-100 transition-opacity" />
@@ -493,12 +508,14 @@ export default function NowPlaying() {
                     <motion.button
                       id="np-play"
                       onClick={togglePlay}
-                      whileHover={{ scale: 1.06 }}
-                      whileTap={{ scale: 0.94 }}
-                      className="w-14 h-14 sm:w-16 sm:h-16 rounded-full flex items-center justify-center text-slate-950 shadow-2xl"
+                      whileHover={{ scale: 1.09 }}
+                      whileTap={{ scale: 0.92 }}
+                      animate={isPlaying ? { boxShadow: [`0 0 24px rgba(${dominantColor}, 0.45)`, `0 0 42px rgba(${dominantColor}, 0.8)`, `0 0 24px rgba(${dominantColor}, 0.45)`] } : {}}
+                      transition={{ duration: 2.2, repeat: Infinity, ease: 'easeInOut' }}
+                      className="w-15 h-15 sm:w-16 sm:h-16 rounded-full flex items-center justify-center text-white shadow-2xl cursor-pointer"
                       style={{
-                        background: `rgb(${dominantColor})`,
-                        boxShadow: `0 10px 30px rgba(${dominantColor}, 0.45)`,
+                        background: `linear-gradient(135deg, rgb(${dominantColor}), var(--os-accent-1))`,
+                        boxShadow: `0 10px 30px rgba(${dominantColor}, 0.5)`,
                       }}
                     >
                       {isPlaying ? <Pause size={24} fill="currentColor" /> : <Play size={24} fill="currentColor" className="ml-0.5" />}
@@ -635,7 +652,11 @@ export default function NowPlaying() {
                 animate={{ x: 0 }}
                 exit={{ x: 340 }}
                 transition={{ type: 'spring', stiffness: 260, damping: 28 }}
-                className="w-80 h-full border-l border-white/10 flex flex-col z-20 bg-[#090d16]/95 backdrop-blur-3xl shadow-2xl"
+                className="w-80 h-full border-l flex flex-col z-20 backdrop-blur-2xl shadow-2xl"
+                style={{
+                  background: 'var(--os-surface-glass-2)',
+                  borderColor: 'var(--os-border-subtle)',
+                }}
               >
                 <div className="flex items-center justify-between px-4 py-4 border-b border-white/10 gap-2">
                   <div className="flex items-center gap-2 min-w-0">

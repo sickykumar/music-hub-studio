@@ -30,6 +30,12 @@ jobs:
       - name: Install backend production dependencies
         run: npm --prefix backend ci --omit=dev
 
+      - name: Bundle latest yt-dlp binary
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "backend/bin" | Out-Null
+          Invoke-WebRequest -Uri "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe" -OutFile "backend/bin/yt-dlp.exe"
+
       - name: Build Windows NSIS installer
         run: npm run build:frontend && npx electron-builder --win nsis --publish never
 

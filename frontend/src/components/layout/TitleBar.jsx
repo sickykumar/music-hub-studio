@@ -125,27 +125,51 @@ export default function TitleBar() {
 
   return (
     <header
-      className="relative flex items-center justify-between gap-3 h-14 px-5 select-none flex-shrink-0 border-b border-white/[0.08] backdrop-blur-2xl z-50 transition-colors duration-300"
-      style={{ WebkitAppRegion: 'drag', background: 'var(--bg-secondary)' }}
+      className="relative flex items-center justify-between gap-3 h-16 px-5 select-none flex-shrink-0 border-b backdrop-blur-md z-50 transition-colors duration-300"
+      style={{
+        WebkitAppRegion: 'drag',
+        background: 'color-mix(in srgb, var(--os-bg-void, #060913) 42%, transparent)',
+        borderColor: 'var(--os-border-subtle, rgba(255,255,255,0.08))',
+        boxShadow: '0 8px 30px -16px rgba(2,6,23,0.4)',
+      }}
     >
-      {/* Accent underline */}
+      {/* Top specular highlight */}
       <div
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-px opacity-70"
-        style={{ background: 'linear-gradient(90deg, transparent, var(--accent), transparent)' }}
+        className="pointer-events-none absolute inset-x-0 top-0 h-px opacity-40"
+        style={{ background: 'linear-gradient(90deg, transparent, rgba(255,255,255,0.8), transparent)' }}
+      />
+      {/* Theme accent underline */}
+      <div
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-[1.5px] opacity-75"
+        style={{ background: 'linear-gradient(90deg, transparent, var(--os-accent-1), var(--os-accent-3), var(--os-accent-2), transparent)' }}
       />
 
       {/* Left: Brand + Badges */}
-      <div className="flex items-center gap-2.5 min-w-0">
-        <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-orange-400 via-rose-500 to-fuchsia-600 flex items-center justify-center flex-shrink-0 shadow-[0_4px_16px_-2px_rgba(244,63,94,0.7)]">
-          <AudioLines size={16} className="text-white" />
+      <div className="flex items-center gap-3 min-w-0">
+        <div
+          className="w-10 h-10 rounded-2xl flex items-center justify-center flex-shrink-0 text-white shadow-lg"
+          style={{
+            background: 'linear-gradient(135deg, var(--os-accent-1), var(--os-accent-2))',
+            boxShadow: '0 8px 22px -6px var(--os-accent-1)',
+          }}
+        >
+          <AudioLines size={19} />
         </div>
-        <span className="font-brand text-[15px] font-black tracking-tight text-white truncate">
+        <span className="font-display text-[17px] font-black tracking-tight truncate" style={{ color: 'var(--os-text-primary)' }}>
           Music Hub{' '}
-          <span className="bg-gradient-to-r from-orange-300 to-rose-400 bg-clip-text text-transparent">Studio</span>
+          <span
+            className="bg-clip-text text-transparent"
+            style={{ backgroundImage: 'linear-gradient(120deg, var(--os-accent-1), var(--os-accent-3))' }}
+          >
+            Studio
+          </span>
         </span>
         {aiActive && (
-          <span className="hidden md:inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-gradient-to-r from-orange-500/20 to-fuchsia-500/20 border border-orange-300/35 text-xs font-bold text-orange-200 flex-shrink-0">
-            <Sparkles size={13} className="text-orange-300" /> Gemini AI
+          <span
+            className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-bold flex-shrink-0 glass-pill"
+            style={{ borderColor: 'var(--os-pill-active-border)' }}
+          >
+            <Sparkles size={13} style={{ color: 'var(--os-accent-1)' }} /> Gemini AI
           </span>
         )}
         {weather && (
@@ -155,11 +179,15 @@ export default function TitleBar() {
             disabled={weatherDjLoading}
             style={{ WebkitAppRegion: 'no-drag' }}
             title={`Click to play ${weather.condition} weather mix (${weather.city})`}
-            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/35 text-xs font-bold text-sky-100 transition-colors flex-shrink-0"
+            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full glass-pill text-xs font-bold hover:scale-[1.03] transition-transform flex-shrink-0 cursor-pointer"
           >
-            {weatherDjLoading ? <Loader2 size={13} className="animate-spin text-sky-300" /> : <CloudSun size={14} className="text-sky-300" />}
+            {weatherDjLoading ? (
+              <Loader2 size={13} className="animate-spin" style={{ color: 'var(--os-accent-3)' }} />
+            ) : (
+              <CloudSun size={14} style={{ color: 'var(--os-accent-3)' }} />
+            )}
             <span>{weather.temp}°C</span>
-            <span className="text-sky-200/85 font-semibold hidden lg:inline">· {weather.city}</span>
+            <span className="opacity-70 font-semibold hidden lg:inline">· {weather.city}</span>
           </button>
         )}
       </div>
@@ -169,11 +197,17 @@ export default function TitleBar() {
         <button
           type="button"
           onClick={() => setShowNowPlaying(true)}
-          style={{ WebkitAppRegion: 'no-drag' }}
+          style={{
+            WebkitAppRegion: 'no-drag',
+            background: 'var(--os-pill-active-bg)',
+            borderColor: 'var(--os-pill-active-border)',
+            boxShadow: 'var(--os-pill-active-shadow)',
+            color: 'var(--os-text-primary)',
+          }}
           title="Open Full Player"
-          className="hidden xl:flex items-center gap-2.5 max-w-[300px] px-3.5 py-1 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/30 text-xs font-bold text-emerald-100 transition-colors"
+          className="hidden xl:flex items-center gap-2.5 max-w-[330px] px-4 py-1.5 rounded-full border text-xs font-bold hover:scale-[1.03] transition-transform cursor-pointer"
         >
-          <Disc3 size={14} className={`text-emerald-300 flex-shrink-0 ${isPlaying ? 'animate-spin' : ''}`} />
+          <Disc3 size={15} className={`flex-shrink-0 ${isPlaying ? 'animate-spin' : ''}`} style={{ color: 'var(--os-accent-1)' }} />
           <EqualizerBars isPlaying={isPlaying} bars={3} />
           <span className="truncate">{currentMedia.title}</span>
         </button>
@@ -189,53 +223,55 @@ export default function TitleBar() {
               toast.info('Sleep timer cancelled');
             }}
             title="Click to cancel Sleep Timer"
-            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/35 text-xs font-mono font-bold text-amber-200"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/35 text-xs font-mono font-bold text-amber-200 cursor-pointer"
           >
             <Timer size={13} className="text-amber-300" /> {sleepText}
           </button>
         )}
 
         {nowText && (
-          <span className="hidden lg:inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-violet-500/15 border border-violet-400/30 text-xs font-mono font-bold text-violet-200 tabular-nums">
-            <CalendarClock size={13} className="text-violet-300" />
+          <span className="hidden lg:inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full glass-pill text-xs font-mono font-bold tabular-nums">
+            <CalendarClock size={13} style={{ color: 'var(--os-accent-2)' }} />
             {nowText}
           </span>
         )}
 
         <VoiceControl />
 
-        <button
-          id="win-reload"
-          onClick={() => ipc.reload()}
-          className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-300 hover:text-white hover:bg-white/10 transition-colors"
-          title="Reload"
-        >
-          <RotateCw size={14} />
-        </button>
-        <button
-          id="win-minimize"
-          onClick={() => ipc.minimize()}
-          className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-300 hover:text-white hover:bg-white/10 transition-colors"
-          title="Minimize"
-        >
-          <Minus size={15} />
-        </button>
-        <button
-          id="win-maximize"
-          onClick={() => ipc.maximize()}
-          className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-300 hover:text-white hover:bg-white/10 transition-colors"
-          title="Maximize"
-        >
-          <Maximize2 size={13} />
-        </button>
-        <button
-          id="win-close"
-          onClick={() => ipc.close()}
-          className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-300 hover:text-rose-400 hover:bg-rose-500/15 transition-colors"
-          title="Close"
-        >
-          <X size={15} />
-        </button>
+        <div className="flex items-center gap-1 pl-1">
+          <button
+            id="win-reload"
+            onClick={() => ipc.reload()}
+            className="w-9 h-9 rounded-xl glass-pill flex items-center justify-center opacity-80 hover:opacity-100 hover:scale-105 transition-all cursor-pointer"
+            title="Reload"
+          >
+            <RotateCw size={14} />
+          </button>
+          <button
+            id="win-minimize"
+            onClick={() => ipc.minimize()}
+            className="w-9 h-9 rounded-xl glass-pill flex items-center justify-center opacity-80 hover:opacity-100 hover:scale-105 transition-all cursor-pointer"
+            title="Minimize"
+          >
+            <Minus size={15} />
+          </button>
+          <button
+            id="win-maximize"
+            onClick={() => ipc.maximize()}
+            className="w-9 h-9 rounded-xl glass-pill flex items-center justify-center opacity-80 hover:opacity-100 hover:scale-105 transition-all cursor-pointer"
+            title="Maximize"
+          >
+            <Maximize2 size={13} />
+          </button>
+          <button
+            id="win-close"
+            onClick={() => ipc.close()}
+            className="w-9 h-9 rounded-xl glass-pill flex items-center justify-center opacity-80 hover:opacity-100 hover:text-rose-400 hover:bg-rose-500/20 hover:border-rose-400/40 hover:scale-105 transition-all cursor-pointer"
+            title="Close"
+          >
+            <X size={15} />
+          </button>
+        </div>
       </div>
     </header>
   );

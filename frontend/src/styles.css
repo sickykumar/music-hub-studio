@@ -59,12 +59,41 @@ html, body, #root {
   user-select: none;
 }
 
+html {
+  transition: filter 120ms ease-out;
+}
+
 body {
-  font-family: var(--font-family, 'Inter'), system-ui, sans-serif;
-  background: var(--bg-primary);
-  color: var(--text-primary);
+  font-family: var(--os-font-family, var(--font-family, 'Inter')), system-ui, sans-serif;
+  background: var(--os-bg-gradient, var(--bg-primary));
+  color: var(--os-text-primary, var(--text-primary));
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  transition: background 260ms ease, color 200ms ease;
+}
+
+.os-glass-card {
+  background: var(--os-surface-glass, rgba(22, 31, 58, 0.72));
+  border: 1px solid var(--os-border-subtle, rgba(255, 255, 255, 0.095));
+  border-radius: var(--os-radius, 16px);
+  box-shadow: 0 12px 32px -12px rgba(2, 6, 23, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  transition: background 180ms ease, border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease;
+  contain: layout paint;
+  transform: translateZ(0);
+}
+
+.glass-pill {
+  background: var(--os-surface-pill, rgba(30, 41, 75, 0.78));
+  border: 1px solid var(--os-border-subtle, rgba(255, 255, 255, 0.1));
+  color: var(--os-text-primary, var(--text-primary));
+  transition: background 160ms ease, border-color 160ms ease, transform 160ms ease;
+}
+
+.sidebar-active-pill {
+  background: var(--os-pill-active-bg, linear-gradient(90deg, rgba(59, 130, 246, 0.36) 0%, rgba(79, 70, 229, 0.18) 100%));
+  border: 1px solid var(--os-pill-active-border, rgba(96, 165, 250, 0.38));
+  box-shadow: var(--os-pill-active-shadow, 0 8px 22px -6px rgba(37, 99, 235, 0.44));
+  color: var(--os-text-primary, #f8fafc);
 }
 
 /* ─── Typography ─────────────────────────────────────────────────────────────── */
